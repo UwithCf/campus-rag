@@ -1,0 +1,125 @@
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from campus_rag.bm25 import SearchResult
+from campus_rag.engine import SearchEngine
+from campus_rag.rag import RAGAnswer
+from campus_rag.web import make_handler
+
+
+class FakePipeline:
+    def answer(self, question, top_k=3):
+        return RAGAnswer(
+            answer="根据资料，奖学金需要成绩优良 [1]。",
+            sources=[
+                SearchResult(
+                    text="申请奖学金需要成绩优良。",
+                    source="手册.txt",
+                    index=0,
+                    score=9.9,
+                )
+            ],
+        )
+
+
+def start_server(engine, pipeline):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(engine, pipeline))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def http_request(port, path, method="GET", payload=None):
+    url = f"http://127.0.0.1:{port}{path}"
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(url, data=data, method=method)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8")
+
+
+class WebTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        (root / "手册.txt").write_text(
+            "申请奖学金需要成绩优良，综合素质测评排名靠前。", encoding="utf-8"
+        )
+        cls.engine = SearchEngine(root)
+        cls.server, cls.thread = start_server(cls.engine, None)
+        cls.port = cls.server.server_address[1]
+        cls.llm_server, cls.llm_thread = start_server(cls.engine, FakePipeline())
+        cls.llm_port = cls.llm_server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        for server in (cls.server, cls.llm_server):
+            server.shutdown()
+            server.server_close()
+        cls.tmp.cleanup()
+
+    def test_index_page(self):
+        status, body = http_request(self.port, "/")
+        self.assertEqual(status, 200)
+        self.assertIn("campus-rag", body)
+        self.assertIn("校园知识库问答助手", body)
+
+    def test_health(self):
+        status, body = http_request(self.port, "/api/health")
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(payload["documents"], 1)
+        self.assertGreaterEqual(payload["chunks"], 1)
+        self.assertFalse(payload["llm"])
+
+    def test_search(self):
+        status, body = http_request(
+            self.port, "/api/search?q=%E5%A5%96%E5%AD%A6%E9%87%91&k=1"
+        )
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(len(payload["results"]), 1)
+        self.assertEqual(payload["results"][0]["source"], "手册.txt")
+
+    def test_search_requires_query(self):
+        status, body = http_request(self.port, "/api/search")
+        self.assertEqual(status, 400)
+        self.assertIn("error", json.loads(body))
+
+    def test_unknown_path(self):
+        status, _ = http_request(self.port, "/api/nope")
+        self.assertEqual(status, 404)
+
+    def test_ask_without_llm_returns_503(self):
+        status, body = http_request(
+            self.port, "/api/ask", method="POST", payload={"question": "奖学金"}
+        )
+        self.assertEqual(status, 503)
+        self.assertIn("未配置", json.loads(body)["error"])
+
+    def test_ask_with_pipeline(self):
+        status, body = http_request(
+            self.llm_port, "/api/ask", method="POST", payload={"question": "奖学金"}
+        )
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertIn("成绩优良", payload["answer"])
+        self.assertEqual(payload["sources"][0]["source"], "手册.txt")
+
+    def test_ask_rejects_empty_question(self):
+        status, body = http_request(
+            self.llm_port, "/api/ask", method="POST", payload={"question": "  "}
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("不能为空", json.loads(body)["error"])

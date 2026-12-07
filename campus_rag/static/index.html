@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>campus-rag · 校园知识库问答助手</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --bg: #f6f8fc;
+      --surface: #ffffff;
+      --surface-soft: #f1f5fb;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --accent: #4f46e5;
+      --accent-2: #0ea5e9;
+      --accent-soft: #eef2ff;
+      --success: #10b981;
+      --shadow: 0 24px 60px -32px rgba(30, 41, 59, 0.35);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei",
+        "PingFang SC", "Hiragino Sans GB", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(900px 500px at 12% -8%, #dbeafe 0%, transparent 55%),
+        radial-gradient(800px 450px at 92% 0%, #ede9fe 0%, transparent 55%),
+        var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 48px 24px 40px;
+    }
+
+    .hero {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-bottom: 28px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .logo {
+      width: 52px;
+      height: 52px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      box-shadow: 0 12px 24px -12px rgba(79, 70, 229, 0.7);
+    }
+
+    h1 {
+      font-size: 24px;
+      margin: 0 0 4px;
+      letter-spacing: -0.02em;
+    }
+
+    .tagline {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    .stats {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      background: rgba(255, 255, 255, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 12.5px;
+      color: var(--muted);
+      backdrop-filter: blur(8px);
+    }
+
+    .pill b { color: var(--text); font-size: 13px; }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #cbd5e1;
+    }
+
+    .pill.ready .dot {
+      background: var(--success);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
+    }
+
+    .search-card {
+      background: var(--surface);
+      border: 1px solid rgba(226, 232, 240, 0.9);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .mode-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 4px;
+      background: var(--surface-soft);
+      border-radius: 12px;
+      margin-bottom: 16px;
+    }
+
+    .tab {
+      border: 0;
+      background: transparent;
+      padding: 8px 16px;
+      border-radius: 9px;
+      font: inherit;
+      font-size: 13.5px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: 0.18s ease;
+    }
+
+    .tab.active {
+      background: #fff;
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+      font-weight: 600;
+    }
+
+    .tab:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .tab:focus-visible,
+    .chip:focus-visible,
+    .search-row button:focus-visible,
+    .search-row input:focus-visible {
+      outline: 2px solid #818cf8;
+      outline-offset: 2px;
+    }
+
+    .search-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .search-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font: inherit;
+      font-size: 15px;
+      color: var(--text);
+      background: #fbfdff;
+      outline: none;
+      transition: 0.18s;
+    }
+
+    .search-row input:focus {
+      border-color: #a5b4fc;
+      box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12);
+      background: #fff;
+    }
+
+    .search-row button {
+      padding: 0 24px;
+      border: 0;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      font: inherit;
+      font-weight: 600;
+      font-size: 14.5px;
+      cursor: pointer;
+      transition: 0.18s;
+      white-space: nowrap;
+      box-shadow: 0 10px 20px -12px rgba(79, 70, 229, 0.8);
+    }
+
+    .search-row button:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 14px 26px -12px rgba(79, 70, 229, 0.9);
+    }
+
+    .search-row button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+      transform: none;
+    }
+
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 14px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: #475569;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font: inherit;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: 0.16s;
+    }
+
+    .chip:hover {
+      border-color: #c7d2fe;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .results {
+      margin-top: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .result-head {
+      font-size: 13px;
+      color: var(--muted);
+      padding: 0 4px 4px;
+    }
+
+    .result-head strong { color: var(--text); }
+    .result-head .sep { margin: 0 8px; color: #cbd5e1; }
+
+    .result-card {
+      display: flex;
+      gap: 14px;
+      padding: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px -24px rgba(15, 23, 42, 0.35);
+      animation: rise 0.35s ease both;
+    }
+
+    .result-card:hover {
+      border-color: #c7d2fe;
+      transform: translateY(-1px);
+      transition: 0.18s;
+    }
+
+    .rank {
+      width: 30px;
+      height: 30px;
+      flex: 0 0 30px;
+      border-radius: 9px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .result-main { flex: 1; min-width: 0; }
+
+    .result-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .result-meta .source { color: var(--accent); font-weight: 600; }
+    .result-meta .score {
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .snippet {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.85;
+      color: #1e293b;
+    }
+
+    .score-track {
+      height: 3px;
+      background: #eef2f7;
+      border-radius: 99px;
+      margin-top: 12px;
+      overflow: hidden;
+    }
+
+    .score-track span {
+      display: block;
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #818cf8, #38bdf8);
+    }
+
+    .answer-card {
+      background: linear-gradient(180deg, #f8faff, #fff);
+      border: 1px solid #dbe4ff;
+      border-left: 4px solid var(--accent);
+      border-radius: 14px;
+      padding: 20px 22px;
+      animation: rise 0.35s ease both;
+    }
+
+    .answer-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .ai-badge {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 3px 7px;
+      border-radius: 6px;
+    }
+
+    .answer-body {
+      font-size: 15px;
+      line-height: 1.9;
+      color: #1e293b;
+    }
+
+    .citation {
+      color: var(--accent);
+      background: var(--accent-soft);
+      font-size: 12px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .source-head {
+      font-size: 13px;
+      color: var(--muted);
+      padding: 10px 4px 0;
+    }
+
+    .source-card {
+      display: flex;
+      gap: 10px;
+      padding: 13px 16px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      animation: rise 0.3s ease both;
+    }
+
+    .source-rank {
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 12.5px;
+      padding-top: 1px;
+    }
+
+    .source-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .source-text {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.75;
+      color: #475569;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 56px 20px;
+      color: var(--muted);
+      border: 1px dashed #d7dee9;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.55);
+    }
+
+    .empty-icon {
+      font-size: 34px;
+      line-height: 1;
+      margin-bottom: 14px;
+      color: #a5b4fc;
+    }
+
+    .empty p { margin: 6px 0; font-size: 14px; }
+    .empty .hint { font-size: 12.5px; color: #94a3b8; }
+
+    .skeleton {
+      height: 96px;
+      border-radius: 14px;
+      background: linear-gradient(100deg, #f1f5f9 20%, #e9eef7 40%, #f1f5f9 60%);
+      background-size: 200% 100%;
+      animation: shimmer 1.2s infinite;
+    }
+
+    .error-card {
+      padding: 18px;
+      border: 1px solid #fecaca;
+      background: #fff5f5;
+      border-radius: 14px;
+      color: #991b1b;
+      font-size: 14px;
+    }
+
+    .error-card p { margin: 6px 0 0; color: #b91c1c; }
+
+    footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 36px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes shimmer {
+      to { background-position: -200% 0; }
+    }
+
+    @media (max-width: 640px) {
+      .page { padding: 28px 16px; }
+      .search-row { flex-direction: column; }
+      .search-row button { padding: 12px; }
+      .hero { align-items: flex-start; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div class="brand">
+        <div class="logo">CR</div>
+        <div>
+          <h1>campus-rag</h1>
+          <p class="tagline">校园知识库问答助手 · BM25 + RAG · 零第三方依赖</p>
+        </div>
+      </div>
+      <div class="stats" aria-label="知识库统计">
+        <span class="pill"><b id="stat-docs">–</b> 篇文档</span>
+        <span class="pill"><b id="stat-chunks">–</b> 个片段</span>
+        <span class="pill" id="llm-pill">
+          <span class="dot"></span>
+          <span id="llm-text">检查中</span>
+        </span>
+      </div>
+    </header>
+
+    <main>
+      <section class="search-card">
+        <div class="mode-tabs" role="tablist" aria-label="回答模式">
+          <button id="tab-search" class="tab active" role="tab" aria-selected="true">
+            检索资料
+          </button>
+          <button id="tab-ask" class="tab" role="tab" aria-selected="false" disabled
+            title="配置大模型 API 后启用">
+            AI 回答
+          </button>
+        </div>
+
+        <form id="search-form" class="search-row">
+          <input id="question" type="text" autocomplete="off" spellcheck="false"
+            placeholder="输入你的问题，例如：奖学金申请需要什么条件？" aria-label="问题">
+          <button id="submit" type="submit">
+            <span id="submit-text">检索</span>
+          </button>
+        </form>
+
+        <div class="examples">
+          <span>试试：</span>
+          <button class="chip" data-q="奖学金申请需要什么条件">奖学金申请条件</button>
+          <button class="chip" data-q="考试作弊怎么处理">考试作弊处理</button>
+          <button class="chip" data-q="补考和重修有什么区别">补考和重修</button>
+        </div>
+      </section>
+
+      <section id="results" class="results" aria-live="polite">
+        <div class="empty">
+          <div class="empty-icon">⌕</div>
+          <p>输入问题，从学生手册和教务文件里找答案</p>
+          <p class="hint">所有计算都在本地完成，零第三方依赖</p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>零第三方依赖 · Python 标准库 · BM25</span>
+      <a href="https://gitee.com/shi-yuanxiang/campus-rag" target="_blank" rel="noopener">
+        Gitee · shi-yuanxiang/campus-rag
+      </a>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      const elements = {
+        form: document.getElementById("search-form"),
+        input: document.getElementById("question"),
+        submit: document.getElementById("submit"),
+        submitText: document.getElementById("submit-text"),
+        results: document.getElementById("results"),
+        tabSearch: document.getElementById("tab-search"),
+        tabAsk: document.getElementById("tab-ask"),
+        statDocs: document.getElementById("stat-docs"),
+        statChunks: document.getElementById("stat-chunks"),
+        llmPill: document.getElementById("llm-pill"),
+        llmText: document.getElementById("llm-text"),
+      };
+
+      let currentMode = "search";
+      let llmReady = false;
+      let lastQuestion = "";
+
+      const escapeHtml = (value = "") =>
+        String(value).replace(/[&<>"']/g, (char) => ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        }[char]));
+
+      const formatText = (value) =>
+        escapeHtml(value).replace(/\n/g, "<br>");
+
+      const formatAnswer = (value) =>
+        escapeHtml(value)
+          .replace(/\[(\d+)\]/g, '<span class="citation">[$1]</span>')
+          .replace(/\n/g, "<br>");
+
+      function setMode(mode) {
+        if (mode === "ask" && !llmReady) return;
+        currentMode = mode;
+        const isSearch = mode === "search";
+        elements.tabSearch.classList.toggle("active", isSearch);
+        elements.tabAsk.classList.toggle("active", !isSearch);
+        elements.tabSearch.setAttribute("aria-selected", String(isSearch));
+        elements.tabAsk.setAttribute("aria-selected", String(!isSearch));
+        elements.submitText.textContent = isSearch ? "检索" : "回答";
+        elements.input.placeholder = isSearch
+          ? "输入你的问题，例如：奖学金申请需要什么条件？"
+          : "输入问题，AI 会严格基于资料作答…";
+        if (lastQuestion) run(lastQuestion);
+      }
+
+      function setLoading(loading, mode) {
+        elements.submit.disabled = loading;
+        elements.submitText.textContent = loading
+          ? "处理中…"
+          : mode === "ask" ? "回答" : "检索";
+        if (loading) {
+          elements.results.innerHTML =
+            `<div class="result-head">${mode === "ask" ? "正在生成回答…" : "正在检索资料…"}</div>` +
+            '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+        }
+      }
+
+      function renderEmpty(title, hint) {
+        elements.results.innerHTML =
+          `<div class="empty"><div class="empty-icon">⌕</div>` +
+          `<p>${escapeHtml(title)}</p>` +
+          `<p class="hint">${escapeHtml(hint)}</p></div>`;
+      }
+
+      function renderError(message) {
+        elements.results.innerHTML =
+          '<div class="error-card"><strong>出错了</strong>' +
+          `<p>${escapeHtml(message)}</p></div>`;
+      }
+
+      function renderSearch(payload) {
+        const results = payload.results || [];
+        if (!results.length) {
+          renderEmpty("没有找到相关片段", "换一种问法，或者往 data/ 里添加更多资料。");
+          return;
+        }
+
+        const maxScore = Math.max(...results.map((result) => result.score), 0.0001);
+        elements.results.innerHTML =
+          `<div class="result-head">检索到 <strong>${results.length}</strong> 个相关片段` +
+          `<span class="sep">·</span>问题：${escapeHtml(payload.query)}</div>` +
+          results.map((result, index) => {
+            const width = Math.max(8, (result.score / maxScore) * 100);
+            return (
+              `<article class="result-card" style="animation-delay:${index * 60}ms">` +
+              `<div class="rank">${index + 1}</div>` +
+              '<div class="result-main">' +
+              '<div class="result-meta">' +
+              `<span class="source">${escapeHtml(result.source)}</span>` +
+              `<span>片段 ${result.index}</span>` +
+              `<span class="score">得分 ${Number(result.score).toFixed(2)}</span>` +
+              "</div>" +
+              `<p class="snippet">${formatText(result.text)}</p>` +
+              `<div class="score-track"><span style="width:${width}%"></span></div>` +
+              "</div></article>"
+            );
+          }).join("");
+      }
+
+      function renderAnswer(payload) {
+        const sources = payload.sources || [];
+        const sourceCards = sources.map((source, index) =>
+          '<article class="source-card">' +
+          `<span class="source-rank">[${index + 1}]</span>` +
+          "<div>" +
+          `<div class="source-meta">${escapeHtml(source.source)} · 片段 ${source.index} · 得分 ${Number(source.score).toFixed(2)}</div>` +
+          `<p class="source-text">${formatText(source.text)}</p>` +
+          "</div></article>"
+        ).join("");
+
+        elements.results.innerHTML =
+          '<article class="answer-card">' +
+          '<div class="answer-head"><span class="ai-badge">AI</span>' +
+          `<span>基于 ${sources.length} 段资料生成</span></div>` +
+          `<div class="answer-body">${formatAnswer(payload.answer)}</div>` +
+          "</article>" +
+          (sources.length
+            ? `<div class="source-head">引用来源</div>${sourceCards}`
+            : "");
+      }
+
+      async function run(question) {
+        lastQuestion = question;
+        const modeAtRequest = currentMode;
+        setLoading(true, modeAtRequest);
+
+        try {
+          let response;
+          if (modeAtRequest === "search") {
+            response = await fetch(
+              `/api/search?q=${encodeURIComponent(question)}&k=5`
+            );
+          } else {
+            response = await fetch("/api/ask", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ question }),
+            });
+          }
+
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(data.error || `请求失败（HTTP ${response.status}）`);
+          }
+          if (modeAtRequest === "search") {
+            renderSearch(data);
+          } else {
+            renderAnswer(data);
+          }
+        } catch (error) {
+          renderError(error.message || "网络请求失败");
+        } finally {
+          setLoading(false, modeAtRequest);
+        }
+      }
+
+      async function loadHealth() {
+        try {
+          const response = await fetch("/api/health");
+          const data = await response.json();
+          elements.statDocs.textContent = data.documents;
+          elements.statChunks.textContent = data.chunks;
+          llmReady = Boolean(data.llm);
+          if (llmReady) {
+            elements.llmPill.classList.add("ready");
+            elements.llmText.textContent = "AI 已就绪";
+            elements.tabAsk.disabled = false;
+            elements.tabAsk.title = "基于检索资料生成回答";
+          } else {
+            elements.llmText.textContent = "仅检索模式";
+            elements.tabAsk.disabled = true;
+            elements.tabAsk.title = "配置大模型 API 后启用";
+          }
+        } catch {
+          elements.llmText.textContent = "状态未知";
+        }
+      }
+
+      elements.form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const question = elements.input.value.trim();
+        if (!question) {
+          elements.input.focus();
+          return;
+        }
+        run(question);
+      });
+
+      elements.tabSearch.addEventListener("click", () => setMode("search"));
+      elements.tabAsk.addEventListener("click", () => setMode("ask"));
+
+      document.querySelectorAll(".chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          elements.input.value = chip.dataset.q;
+          elements.form.requestSubmit();
+        });
+      });
+
+      loadHealth();
+    })();
+  </script>
+</body>
+</html>

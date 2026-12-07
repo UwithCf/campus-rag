@@ -1,4 +1,4 @@
-"""命令行界面：一次检索或交互式检索。"""
+"""命令行界面：检索、RAG 回答或启动 Web 服务。"""
 
 from __future__ import annotations
 
@@ -7,17 +7,39 @@ import sys
 
 from . import __version__
 from .engine import SearchEngine
+from .llm import LLMClient, LLMConfig, LLMError
+from .rag import RAGPipeline
+
+ENV_HELP = """未配置大模型 API。请先设置以下环境变量（Windows PowerShell 示例）：
+
+  $env:CAMPUS_RAG_BASE_URL="https://api.siliconflow.cn/v1"
+  $env:CAMPUS_RAG_API_KEY="sk-你的密钥"
+  $env:CAMPUS_RAG_MODEL="Qwen/Qwen2.5-7B-Instruct"
+
+兼容 OpenAI Chat Completions 协议的服务都可以使用（智谱、硅基流动、DeepSeek 等）。
+"""
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="campus-rag",
-        description="校园知识库问答助手 v0：BM25 检索内核（零第三方依赖）",
+        description="校园知识库问答助手：BM25 检索 + RAG 问答（零第三方依赖）",
     )
     parser.add_argument("question", nargs="*", help="要检索的问题；留空则进入交互模式")
     parser.add_argument("--data", default="data", help="文档目录（默认 data/）")
     parser.add_argument("--top-k", type=int, default=3, help="返回片段数量（默认 3）")
-    parser.add_argument("--chunk-size", type=int, default=300, help="单个片段长度上限（默认 300）")
+    parser.add_argument(
+        "--chunk-size", type=int, default=300, help="单个片段长度上限（默认 300）"
+    )
+    parser.add_argument(
+        "--answer", action="store_true", help="调用大模型生成带引用的回答"
+    )
+    parser.add_argument("--web", action="store_true", help="启动 Web 界面")
+    parser.add_argument("--host", default="127.0.0.1", help="Web 监听地址")
+    parser.add_argument("--port", type=int, default=8000, help="Web 端口（默认 8000）")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
     return parser
 
 
@@ -33,6 +55,27 @@ def print_results(engine: SearchEngine, question: str, top_k: int) -> None:
         preview = " ".join(result.text.split())
         print(f"[{rank}] {result.source} · 片段 {result.index} · 得分 {result.score:.2f}")
         print(f"    {preview}\n")
+
+
+def print_answer(pipeline: RAGPipeline, question: str, top_k: int) -> int:
+    print(f"\n问题：{question}\n")
+    try:
+        result = pipeline.answer(question, top_k=top_k)
+    except LLMError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+
+    print(f"回答：\n{result.answer}")
+    if result.sources:
+        print("\n依据：")
+        for rank, source in enumerate(result.sources, start=1):
+            preview = " ".join(source.text.split())
+            print(
+                f"[{rank}] {source.source} · 片段 {source.index} · 得分 {source.score:.2f}"
+            )
+            print(f"    {preview}")
+    print()
+    return 0
 
 
 def interactive(engine: SearchEngine, top_k: int) -> None:
@@ -52,8 +95,9 @@ def interactive(engine: SearchEngine, top_k: int) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
 
     try:
@@ -62,7 +106,26 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 
+    config = LLMConfig.from_env()
+    pipeline = RAGPipeline(engine, LLMClient(config)) if config else None
+
+    if args.web:
+        from .web import serve
+
+        serve(engine, host=args.host, port=args.port, pipeline=pipeline)
+        return 0
+
     question = " ".join(args.question).strip()
+
+    if args.answer:
+        if pipeline is None:
+            print(ENV_HELP, file=sys.stderr)
+            return 2
+        if not question:
+            print("错误：--answer 需要提供问题。", file=sys.stderr)
+            return 2
+        return print_answer(pipeline, question, args.top_k)
+
     if question:
         print_results(engine, question, args.top_k)
     else:

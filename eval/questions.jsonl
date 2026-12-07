@@ -1,0 +1,30 @@
+{"question": "奖学金申请需要什么条件", "expected_source": "学生手册节选.txt", "keywords": ["综合素质测评"]}
+{"question": "国家奖学金一年多少钱", "expected_source": "学生手册节选.txt", "keywords": ["8000"]}
+{"question": "考试作弊怎么处理", "expected_source": "学生手册节选.txt", "keywords": ["作弊", "零分"]}
+{"question": "补考和重修有什么区别", "expected_source": "教务常见问题.txt", "keywords": ["补考", "重修"]}
+{"question": "重修怎么报名", "expected_source": "教务常见问题.txt", "keywords": ["重修报名"]}
+{"question": "选课什么时候开始", "expected_source": "教务常见问题.txt", "keywords": ["选课", "期末"]}
+{"question": "成绩复查要在几个工作日内申请", "expected_source": "学生手册节选.txt", "keywords": ["五个工作日"]}
+{"question": "转专业什么时候申请", "expected_source": "学生手册节选.txt", "keywords": ["转专业", "大一"]}
+{"question": "请病假需要什么材料", "expected_source": "学生手册节选.txt", "keywords": ["医院证明"]}
+{"question": "请假三天以内找谁批准", "expected_source": "学生手册节选.txt", "keywords": ["辅导员"]}
+{"question": "宿舍可以用大功率电器吗", "expected_source": "学生手册节选.txt", "keywords": ["大功率电器"]}
+{"question": "宿舍卫生怎么检查", "expected_source": "学生手册节选.txt", "keywords": ["值日", "检查评比"]}
+{"question": "毕业需要满足什么条件", "expected_source": "学生手册节选.txt", "keywords": ["毕业要求", "毕业证书"]}
+{"question": "学士学位由谁授予", "expected_source": "学生手册节选.txt", "keywords": ["学位评定委员会"]}
+{"question": "四六级什么时候报名", "expected_source": "教务常见问题.txt", "keywords": ["四六级", "报名"]}
+{"question": "考试要带什么证件", "expected_source": "教务常见问题.txt", "keywords": ["学生证", "身份证"]}
+{"question": "在校证明怎么开", "expected_source": "教务常见问题.txt", "keywords": ["在校证明"]}
+{"question": "教务系统密码忘了怎么办", "expected_source": "教务常见问题.txt", "keywords": ["重置密码"]}
+{"question": "教室借用怎么申请", "expected_source": "教务常见问题.txt", "keywords": ["教室借用"]}
+{"question": "国家助学金申请要交什么材料", "expected_source": "学生手册节选.txt", "keywords": ["家庭经济困难"]}
+{"question": "辅修第二专业有证书吗", "expected_source": "学生手册节选.txt", "keywords": ["辅修证书"]}
+{"question": "毕业学分不够怎么办", "expected_source": "教务常见问题.txt", "keywords": ["延长学习年限"]}
+{"question": "成绩在哪里查询", "expected_source": "教务常见问题.txt", "keywords": ["成绩查询"]}
+{"question": "补考仍不及格怎么办", "expected_source": "学生手册节选.txt", "keywords": ["重修"]}
+{"question": "选修课人数满了怎么办", "expected_source": "教务常见问题.txt", "keywords": ["退选", "名额"]}
+{"question": "请假一周以上找谁批准", "expected_source": "学生手册节选.txt", "keywords": ["学生处"]}
+{"question": "国家励志奖学金是什么", "expected_source": "学生手册节选.txt", "keywords": ["国家励志奖学金"]}
+{"question": "学生证丢了考试怎么办", "expected_source": "教务常见问题.txt", "keywords": ["证件遗失", "学院开具证明"]}
+{"question": "宿舍损坏公物怎么处理", "expected_source": "学生手册节选.txt", "keywords": ["照价赔偿"]}
+{"question": "新生入学复查不合格会怎样", "expected_source": "学生手册节选.txt", "keywords": ["取消入学资格"]}

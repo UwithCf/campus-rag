@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""运行检索评测，生成 eval/report.md。"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from campus_rag.engine import SearchEngine
+from campus_rag.evaluation import evaluate, format_markdown, load_questions
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="campus-rag 检索评测")
+    parser.add_argument("--data", default=str(ROOT / "data"), help="文档目录")
+    parser.add_argument(
+        "--questions",
+        default=str(ROOT / "eval" / "questions.jsonl"),
+        help="评测题文件",
+    )
+    parser.add_argument("--k", type=int, default=5, help="Recall@K 的 K")
+    parser.add_argument(
+        "--report", default=str(ROOT / "eval" / "report.md"), help="报告输出路径"
+    )
+    args = parser.parse_args()
+
+    engine = SearchEngine(args.data)
+    questions = load_questions(args.questions)
+    if not questions:
+        print("评测题为空。", file=sys.stderr)
+        return 1
+
+    report = evaluate(engine, questions, k=args.k)
+    Path(args.report).write_text(format_markdown(report), encoding="utf-8")
+
+    print(f"知识库：{len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")
+    print(f"问题数量：{report.total}")
+    print(f"Recall@{report.k}：{report.recall:.1%}")
+    print(f"MRR@{report.k}：{report.mrr:.3f}")
+    print(f"Top-1 命中率：{report.top1:.1%}")
+    print(f"报告已写入：{args.report}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

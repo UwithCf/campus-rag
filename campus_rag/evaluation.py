@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,12 +40,15 @@ class EvalReport:
     recall: float
     mrr: float
     top1: float
+    hit3: float
+    ndcg: float
     rows: list[EvalRow]
 
 
 def load_questions(path: str | Path) -> list[EvalQuestion]:
-    """读取 JSONL 格式的评测题。"""
+    """读取 JSONL 格式的评测题，并校验必填字段与重复题目。"""
     questions: list[EvalQuestion] = []
+    seen: set[str] = set()
     for line_number, line in enumerate(
         Path(path).read_text(encoding="utf-8").splitlines(), start=1
     ):
@@ -55,11 +59,30 @@ def load_questions(path: str | Path) -> list[EvalQuestion]:
             data = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError(f"第 {line_number} 行不是合法 JSON") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"第 {line_number} 行必须是 JSON 对象")
+
+        question = str(data.get("question", "")).strip()
+        expected_source = str(data.get("expected_source", "")).strip()
+        if not question:
+            raise ValueError(f"第 {line_number} 行缺少 question")
+        if not expected_source:
+            raise ValueError(f"第 {line_number} 行缺少 expected_source")
+        if question in seen:
+            raise ValueError(f"第 {line_number} 行题目重复：{question}")
+        seen.add(question)
+
+        raw_keywords = data.get("keywords", [])
+        if not isinstance(raw_keywords, list) or not all(
+            isinstance(keyword, str) for keyword in raw_keywords
+        ):
+            raise ValueError(f"第 {line_number} 行 keywords 必须是字符串数组")
+        keywords = [keyword.strip() for keyword in raw_keywords if keyword.strip()]
         questions.append(
             EvalQuestion(
-                question=data["question"],
-                expected_source=data["expected_source"],
-                keywords=list(data.get("keywords", [])),
+                question=question,
+                expected_source=expected_source,
+                keywords=keywords,
             )
         )
     return questions
@@ -90,20 +113,48 @@ def first_relevant_rank(
 def evaluate(
     engine: SearchEngine, questions: list[EvalQuestion], k: int = 5
 ) -> EvalReport:
-    """对检索内核跑一遍评测集。"""
+    """对检索内核跑一遍评测集。
+
+    除 Recall、MRR、Top-1 外，额外计算 Hit@3 和 nDCG@K。
+
+    nDCG 使用二元相关性，IDCG 取**本次返回结果**中相关片段的最佳排序，
+    而不是语料里全部相关片段的理论上界。因此它是同一份评测集上不同配置
+    之间的相对比较指标：相关片段如果落在前 k 之外，nDCG 不会察觉，读数
+    会比“按真实相关总数计算”偏乐观。需要绝对口径时应先保证 Recall@K
+    接近 100%，或改用 k 大于相关片段总数的设置。
+    """
+    if k <= 0:
+        raise ValueError("k 必须大于 0")
+
     rows: list[EvalRow] = []
     hits = 0
     reciprocal_sum = 0.0
     top1 = 0
+    hit3 = 0
+    ndcg_sum = 0.0
 
     for question in questions:
-        results = engine.search(question.question, top_k=k)
+        results = engine.search(question.question, top_k=k)[:k]
         rank = first_relevant_rank(results, question)
         if rank is not None:
             hits += 1
             reciprocal_sum += 1 / rank
             if rank == 1:
                 top1 += 1
+            if rank <= 3:
+                hit3 += 1
+
+        relevances = [1 if is_relevant(result, question) else 0 for result in results]
+        dcg = sum(
+            relevance / math.log2(index + 2)
+            for index, relevance in enumerate(relevances)
+        )
+        ideal = sorted(relevances, reverse=True)
+        idcg = sum(
+            relevance / math.log2(index + 2)
+            for index, relevance in enumerate(ideal)
+        )
+        ndcg_sum += dcg / idcg if idcg else 0.0
 
         top = results[0] if results else None
         rows.append(
@@ -124,8 +175,35 @@ def evaluate(
         recall=hits / denominator,
         mrr=reciprocal_sum / denominator,
         top1=top1 / denominator,
+        hit3=hit3 / denominator,
+        ndcg=ndcg_sum / denominator,
         rows=rows,
     )
+
+
+def report_to_dict(report: EvalReport) -> dict:
+    """把报告转成稳定、适合 JSON 输出的结构。"""
+    return {
+        "k": report.k,
+        "total": report.total,
+        "metrics": {
+            "recall": round(report.recall, 6),
+            "mrr": round(report.mrr, 6),
+            "top1": round(report.top1, 6),
+            "hit3": round(report.hit3, 6),
+            "ndcg": round(report.ndcg, 6),
+        },
+        "rows": [
+            {
+                "question": row.question,
+                "expected_source": row.expected_source,
+                "rank": row.rank,
+                "top_source": row.top_source,
+                "top_score": round(row.top_score, 6),
+            }
+            for row in report.rows
+        ],
+    }
 
 
 def _escape_cell(text: str) -> str:
@@ -148,6 +226,8 @@ def format_markdown(
             f"- Recall@{report.k}：{report.recall:.1%}",
             f"- MRR@{report.k}：{report.mrr:.3f}",
             f"- Top-1 命中率：{report.top1:.1%}",
+            f"- Hit@3：{report.hit3:.1%}",
+            f"- nDCG@{report.k}：{report.ndcg:.3f}",
             "",
             "命中标准：返回片段包含该题答案关键词（不限制来源文档）。",
             "",

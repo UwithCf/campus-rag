@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from campus_rag.bm25 import tokenize
 from campus_rag.engine import SearchEngine
 from campus_rag.hybrid import HybridConfig, HybridSearchEngine, rrf_fuse
 from campus_rag.semantic import LSAConfig, LSAIndex
@@ -65,6 +66,46 @@ class LSATest(unittest.TestCase):
         index = LSAIndex(["只有一句话。"])
         self.assertEqual(index.scores("一句话"), [0.0])
         self.assertEqual(index.embedding_norms, [0.0])
+
+
+class LSADeterminismTest(unittest.TestCase):
+    """词项顺序决定 position 映射，从而决定随机投影落在哪一维。
+
+    回归：terms 曾直接取自 Counter 的迭代顺序，受 PYTHONHASHSEED 影响，
+    同一个 seed 在不同进程里会训练出不同的语义空间，检索排序不可复现。
+    """
+
+    DOCUMENTS = [
+        "补考仍不及格的学生应当重修该课程，重修需要缴费。",
+        "宿舍严禁使用大功率电器，不得私拉电线。",
+        "国家奖学金按综合素质测评排名评定，每年8000元。",
+        "申请国家助学金须提交家庭经济困难证明。",
+    ]
+
+    def test_term_order_follows_document_frequency_not_hash_order(self):
+        index = LSAIndex(self.DOCUMENTS, LSAConfig(dimensions=3, iterations=20, seed=7))
+
+        # 独立复算 (-df, term) 排序键：df 高的词靠前，同频按字典序
+        doc_freq = {}
+        for document in self.DOCUMENTS:
+            for term in set(tokenize(document)):
+                doc_freq[term] = doc_freq.get(term, 0) + 1
+        expected = sorted(doc_freq, key=lambda term: (-doc_freq[term], term))
+
+        self.assertEqual(list(index.position), expected)
+        # 同一 df 的连续词项内部必须是字典序，而不是 Counter 的哈希顺序
+        by_freq = {}
+        for term in index.position:
+            by_freq.setdefault(doc_freq[term], []).append(term)
+        for terms in by_freq.values():
+            self.assertEqual(terms, sorted(terms))
+
+    def test_repeated_builds_are_identical(self):
+        first = LSAIndex(self.DOCUMENTS, LSAConfig(dimensions=3, iterations=20, seed=7))
+        second = LSAIndex(self.DOCUMENTS, LSAConfig(dimensions=3, iterations=20, seed=7))
+        self.assertEqual(list(first.position), list(second.position))
+        self.assertEqual(first.scores("奖学金"), second.scores("奖学金"))
+        self.assertEqual(first.embeddings, second.embeddings)
 
 
 class HybridEngineTest(unittest.TestCase):

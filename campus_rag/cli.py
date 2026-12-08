@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from dataclasses import asdict
 
 from . import __version__
 from .engine import SearchEngine
@@ -45,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="关闭查询改写（默认会把“挂科”等口语补成“不及格”等正式表述）",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="以 JSON 输出检索或回答结果，便于脚本调用",
+    )
     parser.add_argument("--web", action="store_true", help="启动 Web 界面")
     parser.add_argument("--host", default="127.0.0.1", help="Web 监听地址")
     parser.add_argument("--port", type=int, default=8000, help="Web 端口（默认 8000）")
@@ -54,22 +61,43 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def expansion_terms(engine: SearchEngine, question: str) -> list[str]:
-    """返回实际追加的同义词，用于在命令行展示改写结果。"""
+def expanded_query(engine: SearchEngine, question: str) -> str | None:
+    """返回实际用于检索的改写结果；没有改写时返回 None。"""
     expand = getattr(engine, "expand", None)
     if not callable(expand):
-        return []
+        return None
     prefix = question.strip()
     expanded = expand(prefix)
-    if expanded == prefix:
+    return expanded if expanded != prefix else None
+
+
+def expansion_terms(engine: SearchEngine, question: str) -> list[str]:
+    """返回实际追加的同义词，用于在命令行展示改写结果。"""
+    expanded = expanded_query(engine, question)
+    if not expanded:
         return []
+    prefix = question.strip()
     return expanded[len(prefix) :].split()
 
 
-def print_results(engine: SearchEngine, question: str, top_k: int) -> None:
+def print_results(
+    engine: SearchEngine, question: str, top_k: int, json_output: bool = False
+) -> None:
     terms = expansion_terms(engine, question)
     results = engine.search(question, top_k=top_k)
     mode_label, score_label = describe_mode(getattr(engine, "mode", "bm25"))
+    if json_output:
+        payload = {
+            "question": question,
+            "mode": getattr(engine, "mode", "bm25"),
+            "results": [asdict(result) for result in results],
+        }
+        expanded = expanded_query(engine, question)
+        if expanded:
+            payload["expanded_query"] = expanded
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+
     print(f"\n问题：{question}")
     if terms:
         print(f"查询改写：{' '.join(terms)}")
@@ -87,20 +115,47 @@ def print_results(engine: SearchEngine, question: str, top_k: int) -> None:
         print(f"    {preview}\n")
 
 
-def print_answer(pipeline: RAGPipeline, question: str, top_k: int) -> int:
+def print_answer(
+    pipeline: RAGPipeline, question: str, top_k: int, json_output: bool = False
+) -> int:
     terms = expansion_terms(pipeline.engine, question)
-    print(f"\n问题：{question}")
-    if terms:
-        print(f"查询改写：{' '.join(terms)}")
-    print()
+    if not json_output:
+        print(f"\n问题：{question}")
+        if terms:
+            print(f"查询改写：{' '.join(terms)}")
+        print()
     try:
         result = pipeline.answer(question, top_k=top_k)
     except LLMError as exc:
-        print(f"错误：{exc}", file=sys.stderr)
+        if json_output:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
+        else:
+            print(f"错误：{exc}", file=sys.stderr)
         return 1
+
+    if json_output:
+        payload = {
+            "question": question,
+            "mode": getattr(pipeline.engine, "mode", "bm25"),
+            "answer": result.answer,
+            "sources": [asdict(source) for source in result.sources],
+            "citations": list(result.citations),
+            "invalid_citations": list(result.invalid_citations),
+        }
+        expanded = expanded_query(pipeline.engine, question)
+        if expanded:
+            payload["expanded_query"] = expanded
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
 
     _, score_label = describe_mode(getattr(pipeline.engine, "mode", "bm25"))
     print(f"回答：\n{result.answer}")
+    if result.invalid_citations:
+        print(
+            "注意：回答引用了不存在的来源 "
+            + " ".join(f"[{index}]" for index in result.invalid_citations),
+            file=sys.stderr,
+        )
     if result.sources:
         print("\n依据：")
         for rank, source in enumerate(result.sources, start=1):
@@ -160,15 +215,40 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.answer:
         if pipeline is None:
-            print(ENV_HELP, file=sys.stderr)
+            if args.json:
+                print(
+                    json.dumps(
+                        {"error": "未配置大模型 API，无法生成回答"},
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+            else:
+                print(ENV_HELP, file=sys.stderr)
             return 2
         if not question:
             print("错误：--answer 需要提供问题。", file=sys.stderr)
             return 2
-        return print_answer(pipeline, question, args.top_k)
+        return print_answer(
+            pipeline, question, args.top_k, json_output=args.json
+        )
+
+    if args.json and not question:
+        print(
+            json.dumps(
+                {"error": "JSON 模式需要提供问题，不支持交互模式"},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 2
 
     if question:
-        print_results(engine, question, args.top_k)
+        print_results(engine, question, args.top_k, json_output=args.json)
     else:
         interactive(engine, args.top_k)
     return 0
+
+
+if __name__ == "__main__":  # 支持 python -m campus_rag.cli
+    raise SystemExit(main())

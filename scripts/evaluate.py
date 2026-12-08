@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -11,7 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from campus_rag.engine import SearchEngine
-from campus_rag.evaluation import evaluate, format_markdown, load_questions
+from campus_rag.evaluation import (
+    evaluate,
+    format_markdown,
+    load_questions,
+    report_to_dict,
+)
 from campus_rag.hybrid import HybridSearchEngine
 from campus_rag.query import ExpandedSearchEngine, describe_mode
 
@@ -38,7 +44,38 @@ def main() -> int:
     parser.add_argument(
         "--report", default=str(ROOT / "eval" / "report.md"), help="报告输出路径"
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="以 JSON 输出指标和逐题结果（便于 CI / 自动化）",
+    )
+    parser.add_argument(
+        "--min-recall",
+        type=float,
+        default=None,
+        help="Recall@K 下限，低于该值返回非 0（0~1）",
+    )
+    parser.add_argument(
+        "--min-mrr",
+        type=float,
+        default=None,
+        help="MRR@K 下限，低于该值返回非 0（0~1）",
+    )
+    parser.add_argument(
+        "--min-ndcg",
+        type=float,
+        default=None,
+        help="nDCG@K 下限，低于该值返回非 0（0~1）",
+    )
     args = parser.parse_args()
+    if args.k <= 0:
+        print("--k 必须大于 0", file=sys.stderr)
+        return 2
+    for name in ("min_recall", "min_mrr", "min_ndcg"):
+        value = getattr(args, name)
+        if value is not None and not 0 <= value <= 1:
+            print(f"--{name.replace('_', '-')} 必须在 0~1 之间", file=sys.stderr)
+            return 2
 
     base_engine = SearchEngine(args.data)
     engine = HybridSearchEngine(base_engine) if args.hybrid else base_engine
@@ -65,13 +102,39 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    print(f"检索模式：{mode_label}")
-    print(f"知识库：{len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")
-    print(f"问题数量：{report.total}")
-    print(f"Recall@{report.k}：{report.recall:.1%}")
-    print(f"MRR@{report.k}：{report.mrr:.3f}")
-    print(f"Top-1 命中率：{report.top1:.1%}")
-    print(f"报告已写入：{args.report}")
+    if args.json:
+        payload = {
+            "mode": mode_label,
+            "documents": len(engine.documents),
+            "chunks": len(engine.chunks),
+            "questions": Path(args.questions).name,
+            **report_to_dict(report),
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(f"检索模式：{mode_label}")
+        print(f"知识库：{len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")
+        print(f"问题数量：{report.total}")
+        print(f"Recall@{report.k}：{report.recall:.1%}")
+        print(f"MRR@{report.k}：{report.mrr:.3f}")
+        print(f"Top-1 命中率：{report.top1:.1%}")
+        print(f"Hit@3：{report.hit3:.1%}")
+        print(f"nDCG@{report.k}：{report.ndcg:.3f}")
+        print(f"报告已写入：{args.report}")
+
+    failures: list[str] = []
+    thresholds = (
+        ("Recall", report.recall, args.min_recall),
+        ("MRR", report.mrr, args.min_mrr),
+        ("nDCG", report.ndcg, args.min_ndcg),
+    )
+    for label, value, threshold in thresholds:
+        if threshold is not None and value + 1e-9 < threshold:
+            failures.append(f"{label} {value:.3f} < 下限 {threshold:.3f}")
+    if failures:
+        for failure in failures:
+            print(f"未达标：{failure}", file=sys.stderr)
+        return 1
     return 0
 
 

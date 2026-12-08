@@ -76,13 +76,18 @@ class LSAIndex:
         for tokens in tokenized:
             doc_freq.update(set(tokens))
 
-        terms = [
-            term
-            for term, freq in doc_freq.items()
-            if freq >= self.config.min_df
-        ]
+        # 词项顺序必须与进程无关：它决定 position 映射，进而决定随机投影向量
+        # 落在哪一维。Counter 的迭代顺序受 PYTHONHASHSEED 影响，直接用会让
+        # 同一个 seed 在不同进程里训练出不同的语义空间，检索排序不可复现。
+        terms = sorted(
+            (
+                term
+                for term, freq in doc_freq.items()
+                if freq >= self.config.min_df
+            ),
+            key=lambda term: (-doc_freq[term], term),
+        )
         if len(terms) > self.config.max_features:
-            terms.sort(key=lambda term: (-doc_freq[term], term))
             terms = terms[: self.config.max_features]
 
         total_docs = len(tokenized)

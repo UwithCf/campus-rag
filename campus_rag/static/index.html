@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="campus-rag：零第三方依赖的校园知识库 RAG 助手，支持 BM25 + LSA 混合检索、查询改写和带引用的大模型回答。">
+  <meta name="theme-color" content="#4f46e5">
   <title>campus-rag · 校园知识库问答助手</title>
   <link rel="icon" href="data:,">
   <style>
@@ -386,6 +388,30 @@
       white-space: nowrap;
     }
 
+    .citation.invalid {
+      color: #b91c1c;
+      background: #fef2f2;
+    }
+
+    .answer-note {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px dashed #dbe4ff;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .citation-warning {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      background: #fff5f5;
+      color: #991b1b;
+      font-size: 12px;
+    }
+
     .source-head {
       font-size: 13px;
       color: var(--muted);
@@ -497,6 +523,11 @@
   </style>
 </head>
 <body>
+  <noscript>
+    <div class="page">
+      <div class="error-card">需要启用 JavaScript 才能使用检索界面。</div>
+    </div>
+  </noscript>
   <div class="page">
     <header class="hero">
       <div class="brand">
@@ -520,11 +551,12 @@
     <main>
       <section class="search-card">
         <div class="mode-tabs" role="tablist" aria-label="回答模式">
-          <button id="tab-search" class="tab active" role="tab" aria-selected="true">
+          <button id="tab-search" class="tab active" role="tab" aria-selected="true"
+            aria-controls="results">
             检索资料
           </button>
           <button id="tab-ask" class="tab" role="tab" aria-selected="false" disabled
-            title="配置大模型 API 后启用">
+            aria-controls="results" title="配置大模型 API 后启用">
             AI 回答
           </button>
         </div>
@@ -545,7 +577,7 @@
         </div>
       </section>
 
-      <section id="results" class="results" aria-live="polite">
+      <section id="results" class="results" aria-live="polite" aria-busy="false">
         <div class="empty">
           <div class="empty-icon">⌕</div>
           <p>输入问题，从学生手册和教务文件里找答案</p>
@@ -556,7 +588,7 @@
 
     <footer>
       <span>零第三方依赖 · Python 标准库 · BM25 + LSA</span>
-      <a href="https://gitee.com/shi-yuanxiang/campus-rag" target="_blank" rel="noopener">
+      <a href="https://gitee.com/shi-yuanxiang/campus-rag" target="_blank" rel="noopener noreferrer">
         Gitee · shi-yuanxiang/campus-rag
       </a>
     </footer>
@@ -597,9 +629,13 @@
       const formatText = (value) =>
         escapeHtml(value).replace(/\n/g, "<br>");
 
-      const formatAnswer = (value) =>
+      const formatAnswer = (value, sourceCount = 0) =>
         escapeHtml(value)
-          .replace(/\[(\d+)\]/g, '<span class="citation">[$1]</span>')
+          .replace(/\[(\d+)\]/g, (match, number) => {
+            const index = Number(number);
+            const valid = index >= 1 && index <= sourceCount;
+            return `<span class="citation${valid ? "" : " invalid"}">[${number}]</span>`;
+          })
           .replace(/\n/g, "<br>");
 
       const isHybrid = () => backendMode.startsWith("hybrid");
@@ -636,6 +672,7 @@
 
       function setLoading(loading, mode) {
         elements.submit.disabled = loading;
+        elements.results.setAttribute("aria-busy", String(loading));
         elements.submitText.textContent = loading
           ? "处理中…"
           : mode === "ask" ? "回答" : "检索";
@@ -694,7 +731,13 @@
 
       function renderAnswer(payload) {
         const sources = payload.sources || [];
+        const invalid = (payload.invalid_citations || []).map(Number);
         const duration = formatDuration(payload.elapsed_ms);
+        const warning = invalid.length
+          ? '<div class="citation-warning">回答引用了不存在的来源 ' +
+            invalid.map((index) => `[${index}]`).join(" ") +
+            "，请以引用原文为准。</div>"
+          : "";
         const sourceCards = sources.map((source, index) =>
           '<article class="source-card">' +
           `<span class="source-rank">[${index + 1}]</span>` +
@@ -711,7 +754,9 @@
           (duration ? `<span class="sep">·</span><span class="elapsed">${duration}</span>` : "") +
           expandNote(payload.expanded_query) +
           "</div>" +
-          `<div class="answer-body">${formatAnswer(payload.answer)}</div>` +
+          `<div class="answer-body">${formatAnswer(payload.answer, sources.length)}</div>` +
+          '<div class="answer-note">AI 回答可能存在误差，请以引用原文为准。</div>' +
+          warning +
           "</article>" +
           (sources.length
             ? `<div class="source-head">引用来源</div>${sourceCards}`

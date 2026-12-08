@@ -31,9 +31,31 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
     class CampusRAGHandler(BaseHTTPRequestHandler):
         server_version = f"campus-rag/{__version__}"
 
+        def version_string(self) -> str:
+            """不要通过 Server 头泄露 Python 解释器版本。"""
+            return self.server_version
+
         def _common_headers(self) -> None:
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header(
+                "Permissions-Policy",
+                "camera=(), microphone=(), geolocation=()",
+            )
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; "
+                "base-uri 'none'; "
+                "object-src 'none'; "
+                "frame-ancestors 'none'; "
+                "form-action 'self'; "
+                "img-src 'self' data:; "
+                "style-src 'self' 'unsafe-inline'; "
+                "script-src 'self' 'unsafe-inline'; "
+                "connect-src 'self'",
+            )
 
         def _send_json(self, payload: dict, status: int = 200) -> None:
             body = _json_bytes(payload)
@@ -164,6 +186,8 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                 "question": question,
                 "answer": answer.answer,
                 "sources": [asdict(source) for source in answer.sources],
+                "citations": list(answer.citations),
+                "invalid_citations": list(answer.invalid_citations),
                 "elapsed_ms": elapsed_ms,
             }
             expand = getattr(getattr(pipeline, "engine", None), "expand", None)

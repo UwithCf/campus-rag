@@ -1,4 +1,8 @@
+import json
+import math
+import tempfile
 import unittest
+from pathlib import Path
 
 from campus_rag.bm25 import SearchResult
 from campus_rag.evaluation import (
@@ -7,6 +11,8 @@ from campus_rag.evaluation import (
     first_relevant_rank,
     format_markdown,
     is_relevant,
+    load_questions,
+    report_to_dict,
 )
 
 
@@ -65,6 +71,8 @@ class EvaluateTest(unittest.TestCase):
         self.assertAlmostEqual(report.recall, 0.5)
         self.assertAlmostEqual(report.mrr, 0.25)
         self.assertAlmostEqual(report.top1, 0.0)
+        self.assertAlmostEqual(report.hit3, 0.5)
+        self.assertAlmostEqual(report.ndcg, 0.5 / math.log2(3))
         self.assertEqual(report.rows[0].rank, 2)
         self.assertIsNone(report.rows[1].rank)
 
@@ -74,8 +82,54 @@ class EvaluateTest(unittest.TestCase):
         )
         markdown = format_markdown(report)
         self.assertIn("Recall@5", markdown)
+        self.assertIn("Hit@3", markdown)
+        self.assertIn("nDCG@5", markdown)
         self.assertIn("q1", markdown)
         self.assertIn("a.txt", markdown)
+
+    def test_report_to_dict(self):
+        report = evaluate(
+            FakeEngine(), [EvalQuestion("q1", "a.txt", ["奖学金"])], k=5
+        )
+        payload = report_to_dict(report)
+        self.assertEqual(payload["k"], 5)
+        self.assertEqual(payload["total"], 1)
+        self.assertAlmostEqual(payload["metrics"]["mrr"], 0.5)
+        self.assertEqual(payload["rows"][0]["rank"], 2)
+
+    def test_zero_k_is_rejected(self):
+        with self.assertRaises(ValueError):
+            evaluate(FakeEngine(), [], k=0)
+
+    def test_load_questions_validates_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "questions.jsonl"
+            path.write_text(
+                json.dumps({"question": "q1", "expected_source": "a.txt"}),
+                encoding="utf-8",
+            )
+            questions = load_questions(path)
+        self.assertEqual(len(questions), 1)
+        self.assertEqual(questions[0].question, "q1")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "questions.jsonl"
+            path.write_text('{"question": "q1"}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_questions(path)
+
+    def test_load_questions_rejects_duplicates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "questions.jsonl"
+            rows = [
+                {"question": "q1", "expected_source": "a.txt"},
+                {"question": "q1", "expected_source": "b.txt"},
+            ]
+            path.write_text(
+                "\n".join(json.dumps(row) for row in rows), encoding="utf-8"
+            )
+            with self.assertRaises(ValueError):
+                load_questions(path)
 
 
 if __name__ == "__main__":

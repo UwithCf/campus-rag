@@ -27,6 +27,24 @@ class FakePipeline:
                     score=9.9,
                 )
             ],
+            citations=(1,),
+        )
+
+
+class FakeInvalidCitationPipeline(FakePipeline):
+    def answer(self, question, top_k=3):
+        return RAGAnswer(
+            answer="根据资料，奖学金需要成绩优良 [1]，另见 [3]。",
+            sources=[
+                SearchResult(
+                    text="申请奖学金需要成绩优良。",
+                    source="手册.txt",
+                    index=0,
+                    score=9.9,
+                )
+            ],
+            citations=(1, 3),
+            invalid_citations=(3,),
         )
 
 
@@ -50,6 +68,13 @@ def http_request(port, path, method="GET", payload=None):
         return exc.code, exc.read().decode("utf-8")
 
 
+def http_headers(port, path):
+    with urllib.request.urlopen(
+        f"http://127.0.0.1:{port}{path}", timeout=10
+    ) as response:
+        return response.status, dict(response.headers)
+
+
 class WebTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -63,6 +88,10 @@ class WebTest(unittest.TestCase):
         cls.port = cls.server.server_address[1]
         cls.llm_server, cls.llm_thread = start_server(cls.engine, FakePipeline())
         cls.llm_port = cls.llm_server.server_address[1]
+        cls.invalid_server, cls.invalid_thread = start_server(
+            cls.engine, FakeInvalidCitationPipeline()
+        )
+        cls.invalid_port = cls.invalid_server.server_address[1]
         cls.expanded_server, cls.expanded_thread = start_server(
             ExpandedSearchEngine(cls.engine), None
         )
@@ -70,7 +99,12 @@ class WebTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        for server in (cls.server, cls.llm_server, cls.expanded_server):
+        for server in (
+            cls.server,
+            cls.llm_server,
+            cls.invalid_server,
+            cls.expanded_server,
+        ):
             server.shutdown()
             server.server_close()
         cls.tmp.cleanup()
@@ -80,6 +114,23 @@ class WebTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("campus-rag", body)
         self.assertIn("校园知识库问答助手", body)
+
+    def test_security_headers(self):
+        status, headers = http_headers(self.port, "/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["X-Frame-Options"], "DENY")
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
+        self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+        self.assertEqual(
+            headers["Permissions-Policy"],
+            "camera=(), microphone=(), geolocation=()",
+        )
+
+    def test_server_header_hides_python_version(self):
+        _, headers = http_headers(self.port, "/api/health")
+        self.assertTrue(headers["Server"].startswith("campus-rag/"))
+        self.assertNotIn("Python", headers["Server"])
 
     def test_health(self):
         status, body = http_request(self.port, "/api/health")
@@ -147,6 +198,20 @@ class WebTest(unittest.TestCase):
         payload = json.loads(body)
         self.assertIn("成绩优良", payload["answer"])
         self.assertEqual(payload["sources"][0]["source"], "手册.txt")
+        self.assertEqual(payload["citations"], [1])
+        self.assertEqual(payload["invalid_citations"], [])
+
+    def test_ask_reports_invalid_citations(self):
+        status, body = http_request(
+            self.invalid_port,
+            "/api/ask",
+            method="POST",
+            payload={"question": "奖学金"},
+        )
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(payload["citations"], [1, 3])
+        self.assertEqual(payload["invalid_citations"], [3])
 
     def test_ask_rejects_empty_question(self):
         status, body = http_request(

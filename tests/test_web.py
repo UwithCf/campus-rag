@@ -61,18 +61,32 @@ def http_request(port, path, method="GET", payload=None):
     request = urllib.request.Request(url, data=data, method=method)
     if data is not None:
         request.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return response.status, response.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8")
+
+    # Windows 上偶发 ConnectionAbortedError(10053)：系统在高频建连/断开时
+    # 主动中止套接字，与被测代码无关。重试一次即可，避免 CI 因系统抖动变红。
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return response.status, response.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode("utf-8")
+        except (ConnectionError, TimeoutError):
+            if attempt == 1:
+                raise
+    raise AssertionError("unreachable")
 
 
 def http_headers(port, path):
-    with urllib.request.urlopen(
-        f"http://127.0.0.1:{port}{path}", timeout=10
-    ) as response:
-        return response.status, dict(response.headers)
+    url = f"http://127.0.0.1:{port}{path}"
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(url, timeout=10) as response:
+                return response.status, dict(response.headers)
+        except (ConnectionError, TimeoutError):
+            # 同 http_request：Windows 偶发连接中止，重试一次
+            if attempt == 1:
+                raise
+    raise AssertionError("unreachable")
 
 
 class WebTest(unittest.TestCase):

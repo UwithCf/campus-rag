@@ -30,12 +30,18 @@ def tokenize(text: str) -> list[str]:
 
 @dataclass(frozen=True)
 class SearchResult:
-    """一条检索结果。"""
+    """一条检索结果。
+
+    ``score`` 是该检索引擎自己的打分（BM25 的原始分，或 RRF 的融合分）；
+    ``raw_score`` 保留 BM25 的原始分。混合检索的融合分只反映名次，
+    无法用来判断"资料够不够回答"，所以置信度评估需要这个字段。
+    """
 
     text: str
     source: str
     index: int
     score: float
+    raw_score: float | None = None
 
 
 class BM25:

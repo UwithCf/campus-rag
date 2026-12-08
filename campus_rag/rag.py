@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import html
+import inspect
 import re
 from dataclasses import dataclass
 
 from .bm25 import SearchResult
+from .confidence import Confidence, ConfidenceReport, assess
 from .engine import SearchEngine
 from .llm import LLMClient
 
@@ -19,6 +21,10 @@ SYSTEM_PROMPT = """你是一个校园知识库问答助手。请严格依据下�
 """
 
 NO_ANSWER = "根据现有资料无法确定。"
+NO_ANSWER_HINT = (
+    "知识库里没有找到能回答这个问题的资料。"
+    "可以换个说法，或者把相关文件放进 data/ 目录后重启。"
+)
 _CITATION_RE = re.compile(r"\[(\d+)\]")
 
 
@@ -30,6 +36,9 @@ class RAGAnswer:
     sources: list[SearchResult]
     citations: tuple[int, ...] = ()
     invalid_citations: tuple[int, ...] = ()
+    confidence: Confidence = Confidence.HIGH
+    # 未调用大模型（资料不足直接拒答）时为 True
+    refused: bool = False
 
 
 def extract_citations(answer: str) -> list[int]:
@@ -51,8 +60,18 @@ def invalid_citations(answer: str, source_count: int) -> list[int]:
     ]
 
 
-def build_messages(question: str, results: list[SearchResult]) -> list[dict[str, str]]:
-    """把检索结果拼成带编号、带边界的资料块。"""
+def build_messages(
+    question: str,
+    results: list[SearchResult],
+    history: list[tuple[str, str]] | None = None,
+    low_confidence: bool = False,
+) -> list[dict[str, str]]:
+    """把检索结果拼成带编号、带边界的资料块。
+
+    ``history`` 是 (问题, 回答) 的对话历史，用于多轮追问；只放最近几轮，
+    避免把上下文撑爆。``low_confidence`` 为真时，在资料块后追加一句提醒，
+    让模型倾向于保守回答。
+    """
     blocks = []
     for index, result in enumerate(results, start=1):
         source = html.escape(result.source, quote=True)
@@ -61,10 +80,18 @@ def build_messages(question: str, results: list[SearchResult]) -> list[dict[str,
         )
     context = "\n\n".join(blocks)
     user = f"资料：\n{context}\n\n问题：{question}"
-    return [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": user},
-    ]
+    if low_confidence:
+        user += (
+            "\n\n（提示：检索到的资料与问题的相关度偏低，"
+            "如果资料确实回答不了，请直接回答“无法确定”，不要推测。）"
+        )
+
+    messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for previous_question, previous_answer in history or []:
+        messages.append({"role": "user", "content": previous_question})
+        messages.append({"role": "assistant", "content": previous_answer})
+    messages.append({"role": "user", "content": user})
+    return messages
 
 
 class RAGPipeline:
@@ -74,13 +101,41 @@ class RAGPipeline:
         self.engine = engine
         self.llm = llm
 
-    def answer(self, question: str, top_k: int = 3) -> RAGAnswer:
-        """先检索，再让大模型基于检索结果作答。"""
+    def answer(
+        self,
+        question: str,
+        top_k: int = 3,
+        history: list[tuple[str, str]] | None = None,
+    ) -> RAGAnswer:
+        """先检索、评估置信度，再让大模型基于检索结果作答。
+
+        置信度为 NONE 时不调用大模型：既省钱，也避免模型对着无关资料
+        硬编答案。LOW 时仍然作答，但在 Prompt 里提示资料可能不足。
+        """
         results = self.engine.search(question, top_k=top_k)
         if not results:
-            return RAGAnswer(answer=NO_ANSWER, sources=[])
+            return RAGAnswer(
+                answer=NO_ANSWER,
+                sources=[],
+                confidence=Confidence.NONE,
+                refused=True,
+            )
 
-        messages = build_messages(question, results)
+        report = self._confidence(question, top_k)
+        if report.level is Confidence.NONE:
+            return RAGAnswer(
+                answer=NO_ANSWER,
+                sources=[],
+                confidence=Confidence.NONE,
+                refused=True,
+            )
+
+        messages = build_messages(
+            question,
+            results,
+            history=history,
+            low_confidence=report.level is Confidence.LOW,
+        )
         answer = self.llm.chat(messages)
         citations = extract_citations(answer)
         return RAGAnswer(
@@ -88,4 +143,81 @@ class RAGPipeline:
             sources=results,
             citations=tuple(citations),
             invalid_citations=tuple(invalid_citations(answer, len(results))),
+            confidence=report.level,
         )
+
+    def _confidence(self, question: str, top_k: int) -> ConfidenceReport:
+        scores = self.engine.bm25_scores(question, top_k=top_k)
+        return assess(question, self.engine.bm25, scores)
+
+
+
+def _accepts_history(pipeline: object) -> bool:
+    """检测 pipeline.answer 是否接受 history 参数。"""
+    answer = getattr(pipeline, "answer", None)
+    if not callable(answer):
+        return False
+    try:
+        signature = inspect.signature(answer)
+    except (TypeError, ValueError):
+        return False
+    parameters = signature.parameters
+    if "history" in parameters:
+        return True
+    return any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+    )
+
+
+class ConversationalRAG:
+    """带会话历史的 RAG 问答，用于多轮对话。
+
+    只保留最近 ``max_turns`` 轮，避免上下文无限增长。历史同时用于两处：
+    检索侧由 ``ConversationalSearchEngine`` 补全追问，生成侧把历史拼进
+    messages，让模型能理解“那会开除吗”指的是上一轮的作弊处分。
+
+    如果传入的 pipeline 不接受 ``history`` 参数，会自动退化为单轮调用，
+    这样任何符合最小契约的 pipeline 实现都能直接接到 Web 层。
+    """
+
+    MAX_HISTORY_CHARS = 2000
+
+    def __init__(self, pipeline: RAGPipeline, max_turns: int = 3) -> None:
+        self.pipeline = pipeline
+        self.max_turns = max(0, max_turns)
+        self.history: list[tuple[str, str]] = []
+        self._supports_history = _accepts_history(pipeline)
+
+    def ask(self, question: str, top_k: int = 3) -> RAGAnswer:
+        """提问；拒答的回答不进历史，避免把“无法确定”当作上下文。"""
+        if self._supports_history:
+            answer = self.pipeline.answer(
+                question,
+                top_k=top_k,
+                history=self._recent_history(),
+            )
+        else:
+            answer = self.pipeline.answer(question, top_k=top_k)
+        if not answer.refused and self._supports_history:
+            self.history.append((question.strip(), answer.answer.strip()))
+            self._trim()
+        return answer
+
+    def _recent_history(self) -> list[tuple[str, str]]:
+        if self.max_turns <= 0:
+            return []
+        return self.history[-self.max_turns :]
+
+    def _trim(self) -> None:
+        """按轮数和总字数双重限制裁剪历史。"""
+        if self.max_turns:
+            self.history = self.history[-self.max_turns :]
+        while self.history and self._history_size() > self.MAX_HISTORY_CHARS:
+            self.history.pop(0)
+
+    def _history_size(self) -> int:
+        return sum(len(q) + len(a) for q, a in self.history)
+
+    def reset(self) -> None:
+        """开始新对话。"""
+        self.history.clear()

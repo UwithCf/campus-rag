@@ -8,11 +8,12 @@ import sys
 from dataclasses import asdict
 
 from . import __version__
+from .confidence import Confidence, assess
 from .engine import SearchEngine
 from .hybrid import HybridSearchEngine
 from .llm import LLMClient, LLMConfig, LLMError
-from .query import ExpandedSearchEngine, describe_mode
-from .rag import RAGPipeline
+from .query import ConversationalSearchEngine, ExpandedSearchEngine, describe_mode
+from .rag import NO_ANSWER_HINT, ConversationalRAG, RAGPipeline
 
 ENV_HELP = """未配置大模型 API。请先设置以下环境变量（Windows PowerShell 示例）：
 
@@ -86,6 +87,8 @@ def print_results(
     terms = expansion_terms(engine, question)
     results = engine.search(question, top_k=top_k)
     mode_label, score_label = describe_mode(getattr(engine, "mode", "bm25"))
+    report = _assess(engine, question, top_k)
+    resolved = getattr(engine, "last_resolved", None)
     if json_output:
         payload = {
             "question": question,
@@ -95,15 +98,27 @@ def print_results(
         expanded = expanded_query(engine, question)
         if expanded:
             payload["expanded_query"] = expanded
+        if resolved:
+            payload["resolved_query"] = resolved
+        if report is not None:
+            payload["confidence"] = report.level.value
+            payload["confidence_label"] = report.level.label
+            if report.reason:
+                payload["confidence_reason"] = report.reason
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return
 
     print(f"\n问题：{question}")
+    if resolved:
+        print(f"结合上文：{resolved}")
     if terms:
         print(f"查询改写：{' '.join(terms)}")
     if not results:
         print(f"没有检索到相关内容（{mode_label}），换一种说法试试。")
         return
+
+    if report is not None and report.level is not Confidence.HIGH:
+        print(f"提示：{report.level.label}，结果可能不准确。")
 
     print(f"检索到 {len(results)} 个相关片段（{mode_label}）：\n")
     for rank, result in enumerate(results, start=1):
@@ -113,6 +128,18 @@ def print_results(
             f"{score_label} {result.score:.2f}"
         )
         print(f"    {preview}\n")
+
+
+def _assess(engine: SearchEngine, question: str, top_k: int):
+    """给检索结果附置信度；引擎不支持时返回 None。"""
+    scorer = getattr(engine, "bm25_scores", None)
+    index = getattr(engine, "bm25", None)
+    if not callable(scorer) or index is None:
+        return None
+    try:
+        return assess(question, index, scorer(question, top_k=top_k))
+    except (AttributeError, TypeError, ValueError):
+        return None
 
 
 def print_answer(
@@ -141,6 +168,8 @@ def print_answer(
             "sources": [asdict(source) for source in result.sources],
             "citations": list(result.citations),
             "invalid_citations": list(result.invalid_citations),
+            "confidence": result.confidence.value,
+            "refused": result.refused,
         }
         expanded = expanded_query(pipeline.engine, question)
         if expanded:
@@ -150,6 +179,13 @@ def print_answer(
 
     _, score_label = describe_mode(getattr(pipeline.engine, "mode", "bm25"))
     print(f"回答：\n{result.answer}")
+    if result.refused:
+        print(f"\n{NO_ANSWER_HINT}", file=sys.stderr)
+    elif result.confidence is Confidence.LOW:
+        print(
+            "\n注意：检索到的资料与问题相关度偏低，回答仅供参考。",
+            file=sys.stderr,
+        )
     if result.invalid_citations:
         print(
             "注意：回答引用了不存在的来源 "
@@ -171,8 +207,12 @@ def print_answer(
 
 def interactive(engine: SearchEngine, top_k: int) -> None:
     mode_label, _ = describe_mode(getattr(engine, "mode", "bm25"))
-    print(f"校园知识库检索助手 v{__version__}（{mode_label}，输入 q 退出）")
-    print(f"已加载 {len(engine.documents)} 篇文档，切分为 {len(engine.chunks)} 个片段\n")
+    print(f"校园知识库检索助手 v{__version__}（{mode_label}）")
+    print(f"已加载 {len(engine.documents)} 篇文档，切分为 {len(engine.chunks)} 个片段")
+    if isinstance(engine, ConversationalSearchEngine):
+        print("支持追问（“那一周以上呢”），输入 new 开始新话题，q 退出\n")
+    else:
+        print("输入 q 退出\n")
     while True:
         try:
             question = input("问题> ").strip()
@@ -182,6 +222,11 @@ def interactive(engine: SearchEngine, top_k: int) -> None:
         if question.lower() in {"q", "quit", "exit"}:
             print("再见。")
             return
+        if question.lower() in {"new", "reset", "新话题"}:
+            if isinstance(engine, ConversationalSearchEngine):
+                engine.reset()
+                print("已开始新话题。\n")
+            continue
         if question:
             print_results(engine, question, top_k)
 
@@ -201,6 +246,8 @@ def main(argv: list[str] | None = None) -> int:
     engine = HybridSearchEngine(base_engine) if args.hybrid else base_engine
     if not args.no_expand:
         engine = ExpandedSearchEngine(engine)
+    # 最外层加多轮上下文：追问能继承上一轮话题
+    engine = ConversationalSearchEngine(engine)
 
     config = LLMConfig.from_env()
     pipeline = RAGPipeline(engine, LLMClient(config)) if config else None

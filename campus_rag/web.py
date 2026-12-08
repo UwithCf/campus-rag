@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,23 +11,99 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .confidence import ConfidenceReport, assess
 from .engine import SearchEngine
 from .llm import LLMError
 from .query import describe_mode
-from .rag import RAGPipeline
+from .rag import ConversationalRAG, RAGPipeline, _accepts_history
 
 STATIC_DIR = Path(__file__).parent / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
 MAX_BODY_BYTES = 64_000
 MAX_QUESTION_CHARS = 500
 
+# 会话 id 由客户端通过这个请求头带上；不带则视为匿名单轮请求
+SESSION_HEADER = "X-Session-Id"
+# 最多同时保留多少条会话，超出时淘汰最久未使用的
+MAX_SESSIONS = 64
+
+
+class SessionStore:
+    """按 session id 保存多轮对话，供 ThreadingHTTPServer 并发使用。
+
+    服务器是多线程的，会话字典必须加锁；同时限制会话数量，避免长时间
+    运行后内存无限增长。
+
+    只要求 pipeline 提供 ``answer(question, top_k=..., history=...)``；
+    不接受 history 参数的最小实现也能用，只是退化为单轮。
+    """
+
+    def __init__(self, pipeline: RAGPipeline, max_sessions: int = MAX_SESSIONS):
+        self._pipeline = pipeline
+        self._max_sessions = max(1, max_sessions)
+        self._lock = threading.Lock()
+        self._conversations: dict[str, ConversationalRAG] = {}
+        self._order: list[str] = []
+        self._supports_history = _accepts_history(pipeline)
+
+    def get(self, session_id: str | None) -> ConversationalRAG:
+        key = (session_id or "").strip() or "__anonymous__"
+        with self._lock:
+            existing = self._conversations.get(key)
+            if existing is not None:
+                self._order.remove(key)
+                self._order.append(key)
+                return existing
+
+            conversation = ConversationalRAG(
+                self._pipeline,
+                # 不支持 history 的实现不必记录历史，避免白占内存
+                max_turns=3 if self._supports_history else 0,
+            )
+            self._conversations[key] = conversation
+            self._order.append(key)
+            while len(self._order) > self._max_sessions:
+                evicted = self._order.pop(0)
+                self._conversations.pop(evicted, None)
+            return conversation
+
+    def reset(self, session_id: str | None) -> None:
+        key = (session_id or "").strip() or "__anonymous__"
+        with self._lock:
+            conversation = self._conversations.pop(key, None)
+            if key in self._order:
+                self._order.remove(key)
+        if conversation is not None:
+            conversation.reset()
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._conversations)
+
 
 def _json_bytes(payload: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
+def _assess_query(
+    engine: SearchEngine, query: str, top_k: int
+) -> ConfidenceReport | None:
+    """给检索结果附一个置信度判断；引擎不支持时返回 None。"""
+    scorer = getattr(engine, "bm25_scores", None)
+    index = getattr(engine, "bm25", None)
+    if not callable(scorer) or index is None:
+        return None
+    try:
+        return assess(query, index, scorer(query, top_k=top_k))
+    except (AttributeError, TypeError, ValueError):
+        # 置信度只是加分项，失败不应该让检索整体报错
+        return None
+
+
 def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
     """为每个服务器实例绑定检索内核，避免全局状态。"""
+
+    sessions = SessionStore(pipeline) if pipeline is not None else None
 
     class CampusRAGHandler(BaseHTTPRequestHandler):
         server_version = f"campus-rag/{__version__}"
@@ -96,6 +173,8 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                         "llm": pipeline is not None,
                         "mode": getattr(engine, "mode", "bm25"),
                         "max_question_chars": MAX_QUESTION_CHARS,
+                        "multi_turn": True,
+                        "confidence": True,
                     }
                 )
                 return
@@ -127,6 +206,13 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                     "results": [asdict(result) for result in results],
                     "elapsed_ms": elapsed_ms,
                 }
+                # 让前端能提示"资料可能不足"，避免用户误信擦边结果
+                report = _assess_query(engine, query, top_k)
+                if report is not None:
+                    payload["confidence"] = report.level.value
+                    payload["confidence_label"] = report.level.label
+                    if report.reason:
+                        payload["confidence_reason"] = report.reason
                 expand = getattr(engine, "expand", None)
                 if callable(expand):
                     expanded = expand(query)
@@ -138,7 +224,15 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
             self._send_json({"error": "not found"}, status=404)
 
         def do_POST(self) -> None:
-            if urlparse(self.path).path != "/api/ask":
+            path = urlparse(self.path).path
+            if path == "/api/reset":
+                # 只清会话状态，不需要大模型，因此在 pipeline 检查之前处理
+                if sessions is not None:
+                    sessions.reset(self.headers.get(SESSION_HEADER))
+                self._send_json({"status": "ok"})
+                return
+
+            if path != "/api/ask":
                 self._send_json({"error": "not found"}, status=404)
                 return
 
@@ -176,7 +270,8 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
 
             started = time.perf_counter()
             try:
-                answer = pipeline.answer(question)
+                conversation = sessions.get(self.headers.get(SESSION_HEADER))
+                answer = conversation.ask(question)
             except LLMError as exc:
                 self._send_json({"error": str(exc)}, status=502)
                 return
@@ -188,13 +283,21 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                 "sources": [asdict(source) for source in answer.sources],
                 "citations": list(answer.citations),
                 "invalid_citations": list(answer.invalid_citations),
+                "confidence": answer.confidence.value,
+                "refused": answer.refused,
                 "elapsed_ms": elapsed_ms,
+                "turns": len(conversation.history),
             }
             expand = getattr(getattr(pipeline, "engine", None), "expand", None)
             if callable(expand):
                 expanded = expand(question)
                 if expanded != question:
                     payload["expanded_query"] = expanded
+            resolved = getattr(
+                getattr(pipeline, "engine", None), "last_resolved", None
+            )
+            if resolved:
+                payload["resolved_query"] = resolved
             self._send_json(payload)
 
         def log_message(self, format: str, *args) -> None:

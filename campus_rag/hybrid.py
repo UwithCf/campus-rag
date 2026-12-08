@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from .bm25 import SearchResult
 from .engine import SearchEngine
@@ -52,12 +53,17 @@ class HybridSearchEngine:
         engine: SearchEngine,
         lsa_config: LSAConfig | None = None,
         config: HybridConfig | None = None,
+        cache_dir: str | Path | None = None,
     ) -> None:
         self.base = engine
         self.documents = engine.documents
         self.chunks = engine.chunks
         self.bm25 = engine.bm25
-        self.lsa = LSAIndex([chunk.text for chunk in engine.chunks], lsa_config)
+        self.lsa = LSAIndex(
+            [chunk.text for chunk in engine.chunks],
+            lsa_config,
+            cache_dir=cache_dir,
+        )
         self.config = config or HybridConfig()
 
     def search(self, query: str, top_k: int = 3) -> list[SearchResult]:
@@ -83,6 +89,8 @@ class HybridSearchEngine:
             weights=[self.config.bm25_weight, self.config.lsa_weight],
             k=self.config.rrf_k,
         )
+        # 融合分只反映名次，原始 BM25 分留给置信度评估
+        bm25_scores = dict(self.bm25.top_k(query, k=candidates))
 
         results: list[SearchResult] = []
         for index, score in fused[:top_k]:
@@ -93,6 +101,11 @@ class HybridSearchEngine:
                     source=chunk.source,
                     index=chunk.index,
                     score=score * SCORE_SCALE,
+                    raw_score=bm25_scores.get(index),
                 )
             )
         return results
+
+    def bm25_scores(self, query: str, top_k: int = 3) -> list[float]:
+        """返回按名次降序的 BM25 原始分，供置信度评估使用。"""
+        return [score for _, score in self.bm25.top_k(query, k=top_k)]

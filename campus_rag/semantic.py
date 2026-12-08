@@ -9,11 +9,15 @@ LSA 把词项映射到低维语义空间，能补上一部分近义、共现关�
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import random
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 
+from . import __version__
 from .bm25 import tokenize
 
 _EPSILON = 1e-9
@@ -57,6 +61,7 @@ class LSAIndex:
         self,
         texts: list[str],
         config: LSAConfig | None = None,
+        cache_dir: str | Path | None = None,
     ) -> None:
         self.config = config or LSAConfig()
         self.texts = texts
@@ -65,7 +70,77 @@ class LSAIndex:
         self.embedding_norms: list[float] = []
         self.idf: dict[str, float] = {}
         self.position: dict[str, int] = {}
+        # True 表示本次命中磁盘缓存，没有重算
+        self.from_cache = False
+        if cache_dir is not None and self._load_cache(Path(cache_dir)):
+            return
         self._build()
+        if cache_dir is not None:
+            self._save_cache(Path(cache_dir))
+
+    def _cache_key(self) -> str:
+        """缓存键覆盖所有会影响结果的输入。
+
+        只对文本和配置做哈希，不包含路径：同一份内容换个目录不必重建。
+        """
+        digest = hashlib.sha256()
+        for text in self.texts:
+            digest.update(text.encode("utf-8"))
+            digest.update(b"\x00")
+        config = self.config
+        digest.update(
+            f"|{config.dimensions}|{config.iterations}|{config.seed}"
+            f"|{config.max_features}|{config.min_df}|{__version__}".encode("utf-8")
+        )
+        return digest.hexdigest()[:32]
+
+    def _cache_path(self, cache_dir: Path) -> Path:
+        return cache_dir / f"lsa-{self._cache_key()}.json"
+
+    def _load_cache(self, cache_dir: Path) -> bool:
+        path = self._cache_path(cache_dir)
+        try:
+            raw = path.read_text(encoding="utf-8")
+            data = json.loads(raw)
+        except (OSError, ValueError):
+            return False
+        try:
+            self.position = {term: int(i) for term, i in data["position"].items()}
+            self.idf = {term: float(v) for term, v in data["idf"].items()}
+            self.basis = [[float(x) for x in row] for row in data["basis"]]
+            self.embeddings = [
+                [float(x) for x in row] for row in data["embeddings"]
+            ]
+            self.embedding_norms = [float(x) for x in data["embedding_norms"]]
+        except (KeyError, TypeError, ValueError):
+            return False
+        # 片段数变了说明缓存和当前语料对不上（哈希碰撞或文件被改）
+        if len(self.embeddings) != len(self.texts):
+            return False
+        self.from_cache = True
+        return True
+
+    def _save_cache(self, cache_dir: Path) -> None:
+        """尽力写缓存；失败不影响检索，只是下次仍然重建。"""
+        path = self._cache_path(cache_dir)
+        payload = {
+            "version": __version__,
+            "position": self.position,
+            "idf": self.idf,
+            "basis": self.basis,
+            "embeddings": self.embeddings,
+            "embedding_norms": self.embedding_norms,
+        }
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            # 先写临时文件再替换，避免并发读到写了一半的 JSON
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(
+                json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+            )
+            temporary.replace(path)
+        except OSError:
+            pass
 
     def _build(self) -> None:
         tokenized = [tokenize(text) for text in self.texts]

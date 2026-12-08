@@ -271,6 +271,26 @@
       white-space: nowrap;
     }
 
+    .confidence-note {
+      margin: 10px 0 2px;
+      padding: 9px 13px;
+      border-radius: 9px;
+      border-left: 3px solid;
+      font-size: 13px;
+      line-height: 1.6;
+      cursor: help;
+    }
+    .confidence-note.low {
+      border-color: #d97706;
+      background: #fffbeb;
+      color: #92400e;
+    }
+    .confidence-note.none {
+      border-color: #dc2626;
+      background: #fef2f2;
+      color: #991b1b;
+    }
+
     .result-card {
       display: flex;
       gap: 14px;
@@ -616,6 +636,11 @@
       let llmReady = false;
       let lastQuestion = "";
       let requestSeq = 0;
+      // 每个标签页一个会话 id，服务端据此保存多轮上下文
+      let sessionId =
+        (window.crypto && window.crypto.randomUUID
+          ? window.crypto.randomUUID()
+          : `s-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
       const escapeHtml = (value = "") =>
         String(value).replace(/[&<>"']/g, (char) => ({
@@ -652,6 +677,31 @@
         return (
           `<span class="expand-note" title="检索时补充了：${escapeHtml(expanded)}">` +
           "已扩展同义词</span>"
+        );
+      }
+
+      // 置信度提示：让用户知道这次检索/回答靠不靠得住
+      function confidenceNote(payload) {
+        const level = payload.confidence;
+        if (!level || level === "high") return "";
+        const text =
+          level === "none"
+            ? "资料不足，结果可能答非所问"
+            : "相关度偏低，回答仅供参考";
+        const detail = payload.confidence_reason || payload.confidence_label || "";
+        return (
+          `<div class="confidence-note ${level}"` +
+          (detail ? ` title="${escapeHtml(detail)}"` : "") +
+          `>${escapeHtml(text)}</div>`
+        );
+      }
+
+      // 多轮追问时展示实际用于检索的问句
+      function resolvedNote(resolved) {
+        if (!resolved) return "";
+        return (
+          `<span class="expand-note" title="结合上一轮话题检索：${escapeHtml(resolved)}">` +
+          "已结合上文</span>"
         );
       }
 
@@ -710,7 +760,9 @@
           `<span class="sep">·</span>问题：${escapeHtml(payload.query)}` +
           (duration ? `<span class="sep">·</span><span class="elapsed">${duration}</span>` : "") +
           expandNote(payload.expanded_query) +
+          resolvedNote(payload.resolved_query) +
           "</div>" +
+          confidenceNote(payload) +
           results.map((result, index) => {
             const width = Math.max(8, (result.score / maxScore) * 100);
             return (
@@ -753,7 +805,9 @@
           `<span>基于 ${sources.length} 段资料生成</span>` +
           (duration ? `<span class="sep">·</span><span class="elapsed">${duration}</span>` : "") +
           expandNote(payload.expanded_query) +
+          resolvedNote(payload.resolved_query) +
           "</div>" +
+          confidenceNote(payload) +
           `<div class="answer-body">${formatAnswer(payload.answer, sources.length)}</div>` +
           '<div class="answer-note">AI 回答可能存在误差，请以引用原文为准。</div>' +
           warning +
@@ -778,7 +832,10 @@
           } else {
             response = await fetch("/api/ask", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                "X-Session-Id": sessionId,
+              },
               body: JSON.stringify({ question }),
             });
           }

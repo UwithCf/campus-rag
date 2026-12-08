@@ -51,6 +51,11 @@ class SearchEngine:
                     source=chunk.source,
                     index=chunk.index,
                     score=score,
+                    raw_score=score,
                 )
             )
         return results
+
+    def bm25_scores(self, query: str, top_k: int = 3) -> list[float]:
+        """返回按名次降序的 BM25 原始分，供置信度评估使用。"""
+        return [score for _, score in self.bm25.top_k(query, k=top_k)]

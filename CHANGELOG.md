@@ -1,5 +1,45 @@
 # Changelog
 
+## v0.7.0 (2026-12-08)
+
+### 新增
+
+- **置信度拒答**：融合分只反映名次（RRF 下任何双路第一都恒为 32.787），无法判断
+  “答得上来吗”。改为用 BM25 绝对分 + 实义 bigram 覆盖率组合判定，分 HIGH / LOW / NONE
+  三档：NONE 不调用大模型直接拒答，LOW 在 Prompt 里提示资料可能不足。
+  实测库内 0 误拒、库外 7/10 拒答 + 2/10 降级。
+- **多轮追问**：`ConversationalSearchEngine` 把上一轮用户原话接在追问前检索；
+  `ConversationalRAG` 保留最近 N 轮历史传给模型。CLI 交互模式支持追问，
+  输入 `new` 换话题；Web 用 `X-Session-Id` 区分会话，新增 `POST /api/reset`。
+- **LSA 索引缓存**：`basis`/`embeddings`/`idf` 落盘，28 片段冷启动 200 ms → 10 ms（20x），
+  1400 片段 3.55 s → 81 ms（44x）。缓存键覆盖文本、全部配置与版本号。
+- Web 与 CLI 都返回 `confidence` / `confidence_label` / `confidence_reason`，
+  前端以提示条展示；多轮时额外返回 `resolved_query`。
+
+### 修复
+
+- **查询改写层遮蔽 `bm25_scores`**：`ExpandedSearchEngine` 未透传，带 `--expand`
+  时置信度评估会直接 `AttributeError`。改为透传 `bm25` 与 `bm25_scores`。
+- **分数下限不随语料规模缩放**：BM25 的 IDF 依赖语料大小，写死 `MIN_SCORE=6.0`
+  会在小语料上把所有问题都拒掉（单文档语料满分命中只有 1.44 分）。改为按片段数缩放。
+- **虚词抬高覆盖率**：`怎么`、`么申` 这类词几乎在任何语料里都能命中，会把库外问题
+  的覆盖率抬到 60%，看起来像答得上来。改为从覆盖率里剔除疑问/语气类 bigram。
+- Pipeline 接口新增 `history` 参数后，不接受该参数的实现会 `TypeError`。
+  改为运行时检测签名，最小实现自动退化为单轮。
+
+### 测试
+
+- 新增 `tests/test_confidence.py`（23）、`tests/test_cache.py`（12）、
+  `tests/test_conversation.py`（24），共 59 个新测试（99 → 158）。
+- 覆盖缓存损坏、字段缺失、片段数不匹配、目录不可写等降级路径。
+- 把“历史存原话而非补全结果”“库内不得误拒”写成断言固定下来。
+- 158 个测试在 `PYTHONHASHSEED` 0–5 下全部通过。
+
+### 备注
+
+- 检索指标未变化：标准 30 题 MRR@5 0.983、口语 15 题 0.889。
+- 单次查询延迟从 0.12 ms 升到 0.22 ms，来自置信度评估的额外计算，仍在亚毫秒级。
+
 ## v0.6.0 (2026-12-08)
 
 ### 修复

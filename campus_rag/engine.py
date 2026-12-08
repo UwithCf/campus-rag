@@ -12,6 +12,8 @@ from .document import Document, load_documents
 class SearchEngine:
     """校园知识库检索引擎。"""
 
+    mode = "bm25"
+
     def __init__(
         self,
         data_dir: str | Path,

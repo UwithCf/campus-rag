@@ -7,15 +7,17 @@ import sys
 
 from . import __version__
 from .engine import SearchEngine
+from .hybrid import HybridSearchEngine
 from .llm import LLMClient, LLMConfig, LLMError
 from .rag import RAGPipeline
 
 ENV_HELP = """未配置大模型 API。请先设置以下环境变量（Windows PowerShell 示例）：
 
-  $env:CAMPUS_RAG_BASE_URL="https://api.siliconflow.cn/v1"
-  $env:CAMPUS_RAG_API_KEY="sk-你的密钥"
-  $env:CAMPUS_RAG_MODEL="Qwen/Qwen2.5-7B-Instruct"
+  $env:CAMPUS_RAG_BASE_URL="https://open.bigmodel.cn/api/paas/v4"
+  $env:CAMPUS_RAG_API_KEY="你的密钥"
+  $env:CAMPUS_RAG_MODEL="glm-4.5-flash"
 
+glm-4.5-flash 是智谱的免费模型；遇到限流可换成 glm-4-flash-250414。
 兼容 OpenAI Chat Completions 协议的服务都可以使用（智谱、硅基流动、DeepSeek 等）。
 """
 
@@ -23,7 +25,7 @@ ENV_HELP = """未配置大模型 API。请先设置以下环境变量（Windows 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="campus-rag",
-        description="校园知识库问答助手：BM25 检索 + RAG 问答（零第三方依赖）",
+        description="校园知识库问答助手：BM25 / 混合检索 + RAG 问答（零第三方依赖）",
     )
     parser.add_argument("question", nargs="*", help="要检索的问题；留空则进入交互模式")
     parser.add_argument("--data", default="data", help="文档目录（默认 data/）")
@@ -33,6 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--answer", action="store_true", help="调用大模型生成带引用的回答"
+    )
+    parser.add_argument(
+        "--hybrid", action="store_true", help="启用 BM25 + LSA 混合检索"
     )
     parser.add_argument("--web", action="store_true", help="启动 Web 界面")
     parser.add_argument("--host", default="127.0.0.1", help="Web 监听地址")
@@ -45,15 +50,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def print_results(engine: SearchEngine, question: str, top_k: int) -> None:
     results = engine.search(question, top_k=top_k)
+    hybrid = getattr(engine, "mode", "bm25") == "hybrid"
+    mode_label = "BM25 + LSA 混合检索" if hybrid else "BM25 检索"
+    score_label = "融合得分" if hybrid else "得分"
     print(f"\n问题：{question}")
     if not results:
-        print("没有检索到相关内容，换一种说法试试。")
+        print(f"没有检索到相关内容（{mode_label}），换一种说法试试。")
         return
 
-    print(f"检索到 {len(results)} 个相关片段：\n")
+    print(f"检索到 {len(results)} 个相关片段（{mode_label}）：\n")
     for rank, result in enumerate(results, start=1):
         preview = " ".join(result.text.split())
-        print(f"[{rank}] {result.source} · 片段 {result.index} · 得分 {result.score:.2f}")
+        print(
+            f"[{rank}] {result.source} · 片段 {result.index} · "
+            f"{score_label} {result.score:.2f}"
+        )
         print(f"    {preview}\n")
 
 
@@ -65,13 +76,16 @@ def print_answer(pipeline: RAGPipeline, question: str, top_k: int) -> int:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 
+    hybrid = getattr(pipeline.engine, "mode", "bm25") == "hybrid"
+    score_label = "融合得分" if hybrid else "得分"
     print(f"回答：\n{result.answer}")
     if result.sources:
         print("\n依据：")
         for rank, source in enumerate(result.sources, start=1):
             preview = " ".join(source.text.split())
             print(
-                f"[{rank}] {source.source} · 片段 {source.index} · 得分 {source.score:.2f}"
+                f"[{rank}] {source.source} · 片段 {source.index} · "
+                f"{score_label} {source.score:.2f}"
             )
             print(f"    {preview}")
     print()
@@ -79,7 +93,12 @@ def print_answer(pipeline: RAGPipeline, question: str, top_k: int) -> int:
 
 
 def interactive(engine: SearchEngine, top_k: int) -> None:
-    print(f"校园知识库检索助手 v{__version__}（输入 q 退出）")
+    mode_label = (
+        "BM25 + LSA 混合检索"
+        if getattr(engine, "mode", "bm25") == "hybrid"
+        else "BM25 检索"
+    )
+    print(f"校园知识库检索助手 v{__version__}（{mode_label}，输入 q 退出）")
     print(f"已加载 {len(engine.documents)} 篇文档，切分为 {len(engine.chunks)} 个片段\n")
     while True:
         try:
@@ -101,10 +120,12 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     try:
-        engine = SearchEngine(args.data, chunk_size=args.chunk_size)
+        base_engine = SearchEngine(args.data, chunk_size=args.chunk_size)
     except (FileNotFoundError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
+
+    engine = HybridSearchEngine(base_engine) if args.hybrid else base_engine
 
     config = LLMConfig.from_env()
     pipeline = RAGPipeline(engine, LLMClient(config)) if config else None

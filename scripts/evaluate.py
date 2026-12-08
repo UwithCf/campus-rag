@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 
 from campus_rag.engine import SearchEngine
 from campus_rag.evaluation import evaluate, format_markdown, load_questions
+from campus_rag.hybrid import HybridSearchEngine
 
 
 def main() -> int:
@@ -24,11 +25,17 @@ def main() -> int:
     )
     parser.add_argument("--k", type=int, default=5, help="Recall@K 的 K")
     parser.add_argument(
+        "--hybrid",
+        action="store_true",
+        help="评测 BM25 + LSA 混合检索（默认仅 BM25）",
+    )
+    parser.add_argument(
         "--report", default=str(ROOT / "eval" / "report.md"), help="报告输出路径"
     )
     args = parser.parse_args()
 
-    engine = SearchEngine(args.data)
+    base_engine = SearchEngine(args.data)
+    engine = HybridSearchEngine(base_engine) if args.hybrid else base_engine
     questions = load_questions(args.questions)
     if not questions:
         print("评测题为空。", file=sys.stderr)
@@ -37,6 +44,8 @@ def main() -> int:
     report = evaluate(engine, questions, k=args.k)
     Path(args.report).write_text(format_markdown(report), encoding="utf-8")
 
+    mode_label = "BM25 + LSA 混合检索" if args.hybrid else "BM25 检索"
+    print(f"检索模式：{mode_label}")
     print(f"知识库：{len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")
     print(f"问题数量：{report.total}")
     print(f"Recall@{report.k}：{report.recall:.1%}")

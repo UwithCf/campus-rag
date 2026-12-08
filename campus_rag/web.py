@@ -62,6 +62,7 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                         "documents": len(engine.documents),
                         "chunks": len(engine.chunks),
                         "llm": pipeline is not None,
+                        "mode": getattr(engine, "mode", "bm25"),
                     }
                 )
                 return
@@ -149,6 +150,12 @@ def serve(
     server = ThreadingHTTPServer((host, port), make_handler(engine, pipeline))
     print(f"校园知识库 Web 界面：http://{host}:{port}")
     print(f"已加载 {len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")
+    mode_label = (
+        "BM25 + LSA 混合检索"
+        if getattr(engine, "mode", "bm25") == "hybrid"
+        else "BM25 检索"
+    )
+    print(f"检索模式：{mode_label}")
     if pipeline is None:
         print("AI 回答：未配置（设置 CAMPUS_RAG_* 环境变量后重启即可启用）")
     else:

@@ -486,12 +486,13 @@
         <div class="logo">CR</div>
         <div>
           <h1>campus-rag</h1>
-          <p class="tagline">校园知识库问答助手 · BM25 + RAG · 零第三方依赖</p>
+          <p class="tagline">校园知识库问答助手 · 关键词 + 语义混合检索 · RAG · 零第三方依赖</p>
         </div>
       </div>
       <div class="stats" aria-label="知识库统计">
         <span class="pill"><b id="stat-docs">–</b> 篇文档</span>
         <span class="pill"><b id="stat-chunks">–</b> 个片段</span>
+        <span class="pill"><b id="mode-text">BM25</b> 检索</span>
         <span class="pill" id="llm-pill">
           <span class="dot"></span>
           <span id="llm-text">检查中</span>
@@ -537,7 +538,7 @@
     </main>
 
     <footer>
-      <span>零第三方依赖 · Python 标准库 · BM25</span>
+      <span>零第三方依赖 · Python 标准库 · BM25 + LSA</span>
       <a href="https://gitee.com/shi-yuanxiang/campus-rag" target="_blank" rel="noopener">
         Gitee · shi-yuanxiang/campus-rag
       </a>
@@ -556,13 +557,16 @@
         tabAsk: document.getElementById("tab-ask"),
         statDocs: document.getElementById("stat-docs"),
         statChunks: document.getElementById("stat-chunks"),
+        modeText: document.getElementById("mode-text"),
         llmPill: document.getElementById("llm-pill"),
         llmText: document.getElementById("llm-text"),
       };
 
       let currentMode = "search";
+      let backendMode = "bm25";
       let llmReady = false;
       let lastQuestion = "";
+      let requestSeq = 0;
 
       const escapeHtml = (value = "") =>
         String(value).replace(/[&<>"']/g, (char) => ({
@@ -629,6 +633,7 @@
         }
 
         const maxScore = Math.max(...results.map((result) => result.score), 0.0001);
+        const scoreLabel = backendMode === "hybrid" ? "融合得分" : "得分";
         elements.results.innerHTML =
           `<div class="result-head">检索到 <strong>${results.length}</strong> 个相关片段` +
           `<span class="sep">·</span>问题：${escapeHtml(payload.query)}</div>` +
@@ -641,7 +646,7 @@
               '<div class="result-meta">' +
               `<span class="source">${escapeHtml(result.source)}</span>` +
               `<span>片段 ${result.index}</span>` +
-              `<span class="score">得分 ${Number(result.score).toFixed(2)}</span>` +
+              `<span class="score">${scoreLabel} ${Number(result.score).toFixed(2)}</span>` +
               "</div>" +
               `<p class="snippet">${formatText(result.text)}</p>` +
               `<div class="score-track"><span style="width:${width}%"></span></div>` +
@@ -652,11 +657,12 @@
 
       function renderAnswer(payload) {
         const sources = payload.sources || [];
+        const scoreLabel = backendMode === "hybrid" ? "融合得分" : "得分";
         const sourceCards = sources.map((source, index) =>
           '<article class="source-card">' +
           `<span class="source-rank">[${index + 1}]</span>` +
           "<div>" +
-          `<div class="source-meta">${escapeHtml(source.source)} · 片段 ${source.index} · 得分 ${Number(source.score).toFixed(2)}</div>` +
+          `<div class="source-meta">${escapeHtml(source.source)} · 片段 ${source.index} · ${scoreLabel} ${Number(source.score).toFixed(2)}</div>` +
           `<p class="source-text">${formatText(source.text)}</p>` +
           "</div></article>"
         ).join("");
@@ -675,6 +681,7 @@
       async function run(question) {
         lastQuestion = question;
         const modeAtRequest = currentMode;
+        const seq = ++requestSeq;
         setLoading(true, modeAtRequest);
 
         try {
@@ -692,6 +699,7 @@
           }
 
           const data = await response.json().catch(() => ({}));
+          if (seq !== requestSeq) return;
           if (!response.ok) {
             throw new Error(data.error || `请求失败（HTTP ${response.status}）`);
           }
@@ -701,9 +709,9 @@
             renderAnswer(data);
           }
         } catch (error) {
-          renderError(error.message || "网络请求失败");
+          if (seq === requestSeq) renderError(error.message || "网络请求失败");
         } finally {
-          setLoading(false, modeAtRequest);
+          if (seq === requestSeq) setLoading(false, modeAtRequest);
         }
       }
 
@@ -713,6 +721,8 @@
           const data = await response.json();
           elements.statDocs.textContent = data.documents;
           elements.statChunks.textContent = data.chunks;
+          backendMode = data.mode === "hybrid" ? "hybrid" : "bm25";
+          elements.modeText.textContent = backendMode === "hybrid" ? "混合" : "BM25";
           llmReady = Boolean(data.llm);
           if (llmReady) {
             elements.llmPill.classList.add("ready");

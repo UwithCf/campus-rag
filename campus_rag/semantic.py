@@ -1,0 +1,230 @@
+"""零依赖潜在语义检索（LSA）：TF-IDF + 幂迭代 SVD。
+
+BM25 依赖字面词项匹配，问“挂科”不一定能召回写“不及格”的条款。
+LSA 把词项映射到低维语义空间，能补上一部分近义、共现关系。
+
+这里不引入 numpy，也不下载预训练模型：用幂迭代求 TF-IDF 矩阵的
+前若干个右奇异向量，语料规模在几千个片段以内时速度可以接受。
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from collections import Counter
+from dataclasses import dataclass
+
+from .bm25 import tokenize
+
+_EPSILON = 1e-9
+
+
+@dataclass(frozen=True)
+class LSAConfig:
+    """LSA 索引参数。"""
+
+    dimensions: int = 12
+    iterations: int = 12
+    seed: int = 20261207
+    max_features: int = 20000
+    min_df: int = 1
+
+
+def _normalize(vector: dict[str, float]) -> dict[str, float]:
+    norm = math.sqrt(sum(value * value for value in vector.values()))
+    if norm < _EPSILON:
+        return {}
+    return {term: value / norm for term, value in vector.items()}
+
+
+def _orthogonalize(vector: list[float], basis: list[list[float]]) -> list[float]:
+    """Gram-Schmidt：去掉已经求出的语义方向，避免重复收敛。"""
+    for previous in basis:
+        dot = sum(a * b for a, b in zip(vector, previous))
+        if dot:
+            vector = [a - dot * b for a, b in zip(vector, previous)]
+    return vector
+
+
+def _norm(vector: list[float]) -> float:
+    return math.sqrt(sum(value * value for value in vector))
+
+
+class LSAIndex:
+    """在片段集合上建立潜在语义索引。"""
+
+    def __init__(
+        self,
+        texts: list[str],
+        config: LSAConfig | None = None,
+    ) -> None:
+        self.config = config or LSAConfig()
+        self.texts = texts
+        self.basis: list[list[float]] = []
+        self.embeddings: list[list[float]] = []
+        self.idf: dict[str, float] = {}
+        self.position: dict[str, int] = {}
+        self._build()
+
+    def _build(self) -> None:
+        tokenized = [tokenize(text) for text in self.texts]
+        if not tokenized:
+            return
+
+        doc_freq: Counter[str] = Counter()
+        for tokens in tokenized:
+            doc_freq.update(set(tokens))
+
+        terms = [
+            term
+            for term, freq in doc_freq.items()
+            if freq >= self.config.min_df
+        ]
+        if len(terms) > self.config.max_features:
+            terms.sort(key=lambda term: (-doc_freq[term], term))
+            terms = terms[: self.config.max_features]
+
+        total_docs = len(tokenized)
+        self.idf = {
+            term: math.log((1 + total_docs) / (1 + doc_freq[term])) + 1.0
+            for term in terms
+        }
+        self.position = {term: index for index, term in enumerate(terms)}
+
+        documents: list[dict[str, float]] = []
+        for tokens in tokenized:
+            counts = Counter(tokens)
+            vector = {
+                term: (1.0 + math.log(count)) * self.idf[term]
+                for term, count in counts.items()
+                if term in self.idf
+            }
+            documents.append(_normalize(vector))
+
+        non_empty = sum(1 for document in documents if document)
+        if non_empty < 2 or len(self.position) < 2:
+            self.embeddings = [[] for _ in self.texts]
+            return
+
+        dimensions = min(
+            self.config.dimensions,
+            non_empty - 1,
+            len(self.position) - 1,
+        )
+        dimensions = max(1, dimensions)
+
+        rng = random.Random(self.config.seed)
+        size = len(self.position)
+        basis: list[list[float]] = []
+
+        for _ in range(dimensions):
+            vector = [rng.gauss(0.0, 1.0) for _ in range(size)]
+            vector = _orthogonalize(vector, basis)
+            norm = _norm(vector)
+            if norm < _EPSILON:
+                continue
+            vector = [value / norm for value in vector]
+
+            for _ in range(self.config.iterations):
+                # u = A v
+                projected = [
+                    sum(
+                        weight * vector[self.position[term]]
+                        for term, weight in document.items()
+                    )
+                    for document in documents
+                ]
+                # w = A^T u
+                updated = [0.0] * size
+                for document, value in zip(documents, projected):
+                    if not value:
+                        continue
+                    for term, weight in document.items():
+                        updated[self.position[term]] += weight * value
+
+                updated = _orthogonalize(updated, basis)
+                norm = _norm(updated)
+                if norm < _EPSILON:
+                    break
+                vector = [value / norm for value in updated]
+
+            projected = [
+                sum(
+                    weight * vector[self.position[term]]
+                    for term, weight in document.items()
+                )
+                for document in documents
+            ]
+            if _norm(projected) < _EPSILON:
+                continue
+            basis.append(vector)
+
+        self.basis = basis
+        self.embeddings = [
+            [
+                sum(
+                    weight * basis[component][self.position[term]]
+                    for term, weight in document.items()
+                )
+                for component in range(len(basis))
+            ]
+            for document in documents
+        ]
+
+    def _query_vector(self, query: str) -> list[float]:
+        counts = Counter(tokenize(query))
+        weighted = {
+            term: (1.0 + math.log(count)) * self.idf[term]
+            for term, count in counts.items()
+            if term in self.idf
+        }
+        normalized = _normalize(weighted)
+        if not normalized:
+            return []
+        return [
+            sum(
+                weight * self.basis[component][self.position[term]]
+                for term, weight in normalized.items()
+            )
+            for component in range(len(self.basis))
+        ]
+
+    def scores(self, query: str) -> list[float]:
+        """返回查询与每个片段的余弦相似度。"""
+        if not self.basis:
+            return [0.0] * len(self.texts)
+
+        query_vector = self._query_vector(query)
+        if not query_vector:
+            return [0.0] * len(self.texts)
+        query_norm = _norm(query_vector)
+        if query_norm < _EPSILON:
+            return [0.0] * len(self.texts)
+
+        results: list[float] = []
+        for embedding in self.embeddings:
+            if not embedding:
+                results.append(0.0)
+                continue
+            embedding_norm = _norm(embedding)
+            if embedding_norm < _EPSILON:
+                results.append(0.0)
+                continue
+            similarity = sum(
+                a * b for a, b in zip(query_vector, embedding)
+            ) / (query_norm * embedding_norm)
+            results.append(similarity)
+        return results
+
+    def search(self, query: str, top_k: int = 3) -> list[tuple[int, float]]:
+        """返回语义最相近的片段下标与得分。"""
+        if top_k <= 0:
+            return []
+        scores = self.scores(query)
+        ranked = [
+            (index, score)
+            for index, score in enumerate(scores)
+            if score > 0
+        ]
+        ranked.sort(key=lambda item: (-item[1], item[0]))
+        return ranked[:top_k]

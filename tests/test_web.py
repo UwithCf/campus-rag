@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -12,7 +13,7 @@ from campus_rag.bm25 import SearchResult
 from campus_rag.engine import SearchEngine
 from campus_rag.query import ExpandedSearchEngine
 from campus_rag.rag import RAGAnswer
-from campus_rag.web import MAX_QUESTION_CHARS, make_handler
+from campus_rag.web import MAX_QUESTION_CHARS, cloud_host_port, make_handler
 
 
 class FakePipeline:
@@ -243,3 +244,50 @@ class WebTest(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertIn("问题过长", json.loads(body)["error"])
+
+class CloudConfigTest(unittest.TestCase):
+    """云平台适配：必须能读 PORT 环境变量并监听 0.0.0.0。
+
+    这一条如果错了，部署到 Render/Railway 会表现为"服务起来了但平台
+    探不到"，本地一切正常，很难排查。
+    """
+
+    def setUp(self):
+        self.saved = {key: os.environ.get(key) for key in ("PORT", "HOST")}
+        for key in ("PORT", "HOST"):
+            os.environ.pop(key, None)
+
+    def tearDown(self):
+        for key, value in self.saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def test_local_default_is_loopback(self):
+        self.assertEqual(cloud_host_port(), ("127.0.0.1", 8000))
+
+    def test_platform_port_triggers_all_interfaces(self):
+        os.environ["PORT"] = "10000"
+        self.assertEqual(cloud_host_port(), ("0.0.0.0", 10000))
+
+    def test_explicit_args_win(self):
+        os.environ["PORT"] = "10000"
+        self.assertEqual(
+            cloud_host_port("127.0.0.1", 9000), ("127.0.0.1", 9000)
+        )
+
+    def test_invalid_port_raises_clear_error(self):
+        os.environ["PORT"] = "not-a-port"
+        with self.assertRaises(ValueError) as context:
+            cloud_host_port()
+        self.assertIn("PORT", str(context.exception))
+
+    def test_custom_host_env_is_respected(self):
+        os.environ["PORT"] = "8080"
+        os.environ["HOST"] = "0.0.0.0"
+        self.assertEqual(cloud_host_port(), ("0.0.0.0", 8080))
+
+
+if __name__ == "__main__":
+    unittest.main()

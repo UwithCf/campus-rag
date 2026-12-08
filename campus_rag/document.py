@@ -1,4 +1,11 @@
-"""文档加载：支持 .txt / .md / .docx，全部基于 Python 标准库。"""
+"""文档加载：支持 .txt / .md / .docx / .pdf。
+
+txt、md、docx 全部基于标准库实现，零依赖即可运行。
+
+PDF 需要额外的解析库，因此做成**可选依赖**：装了 ``pypdf`` 就能读 PDF，
+没装时给出明确提示而不是报错崩溃。这样核心的零依赖特性不受影响，
+又能接上学校真实发布的手册（绝大多数是 PDF）。
+"""
 
 from __future__ import annotations
 
@@ -7,9 +14,29 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
 
-SUPPORTED_SUFFIXES = {".txt", ".md", ".docx"}
+# PDF 是可选的：装了 pypdf 才启用
+PDF_SUFFIXES = {".pdf"}
+SUPPORTED_SUFFIXES = {".txt", ".md", ".docx"} | PDF_SUFFIXES
 _ENCODINGS = ("utf-8-sig", "utf-8", "gb18030")
 _WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+PDF_HINT = (
+    "读取 PDF 需要安装可选依赖：pip install pypdf\n"
+    "如果不想安装，可以先用 Word 或在线工具把 PDF 另存为 .docx / .txt。"
+)
+
+
+class PDFUnavailableError(RuntimeError):
+    """没有安装 pypdf，但遇到了 PDF 文件。"""
+
+
+def pdf_available() -> bool:
+    """当前环境是否支持读取 PDF。"""
+    try:
+        import pypdf  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -46,31 +73,90 @@ def _read_docx(path: Path) -> str:
     return "\n\n".join(paragraphs)
 
 
+def _read_pdf(path: Path) -> str:
+    """用 pypdf 抽取 PDF 文本。
+
+    扫描件（图片型 PDF）没有文字层，抽出来是空的——这种情况会在
+    ``load_documents`` 里因为空文本被跳过，并提示用户需要 OCR。
+    """
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:
+        raise PDFUnavailableError(PDF_HINT) from exc
+
+    try:
+        reader = PdfReader(str(path))
+    except Exception as exc:  # pypdf 的异常类型不统一，统一包一层
+        raise ValueError(f"无法解析 PDF：{path.name}（{exc}）") from exc
+
+    pages: list[str] = []
+    for page in reader.pages:
+        try:
+            pages.append(page.extract_text() or "")
+        except Exception:
+            # 单页失败不影响其它页
+            pages.append("")
+    return "\n\n".join(page.strip() for page in pages if page.strip())
+
+
 def load_document(path: Path) -> Document:
     """加载单个文档。"""
     path = Path(path)
-    if path.suffix.lower() == ".docx":
+    suffix = path.suffix.lower()
+    if suffix == ".docx":
         text = _read_docx(path)
+    elif suffix in PDF_SUFFIXES:
+        text = _read_pdf(path)
     else:
         text = _decode(path.read_bytes())
     return Document(name=path.name, text=text)
 
 
+_SKIPPED: list[str] = []
+
+
 def load_documents(root: str | Path) -> list[Document]:
-    """递归加载目录下所有受支持的文档；也接受单个文件路径。"""
+    """递归加载目录下所有受支持的文档；也接受单个文件路径。
+
+    单个文件损坏不会中断整体加载：跳过它并记入 ``skipped_documents()``，
+    由调用方决定是否提示。知识库里混进一个坏文件不该让整个服务起不来。
+    """
     root = Path(root)
     if root.is_file():
         return [load_document(root)]
     if not root.exists():
         raise FileNotFoundError(f"文档目录不存在：{root}")
 
+    _SKIPPED.clear()
     documents: list[Document] = []
+    empty_pdfs: list[str] = []
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
             continue
         if path.name.lower().startswith("readme"):
             continue
-        document = load_document(path)
+        try:
+            document = load_document(path)
+        except PDFUnavailableError:
+            # 缺少可选依赖是环境问题，必须让用户知道而不是静默跳过
+            raise
+        except (ValueError, OSError, zipfile.BadZipFile) as exc:
+            reason = str(exc).replace(f"{path.name}（", "（")
+            _SKIPPED.append(f"{path.name} {reason}")
+            continue
         if document.text.strip():
             documents.append(document)
+        elif path.suffix.lower() in PDF_SUFFIXES:
+            empty_pdfs.append(path.name)
+
+    if not documents and empty_pdfs:
+        raise ValueError(
+            "这些 PDF 没有抽取到文字（很可能是扫描件，需要 OCR）："
+            f"{'、'.join(empty_pdfs[:3])}"
+        )
     return documents
+
+
+def skipped_documents() -> list[str]:
+    """返回上一次 load_documents 跳过的问题文件。"""
+    return list(_SKIPPED)

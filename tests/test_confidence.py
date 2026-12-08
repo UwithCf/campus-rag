@@ -195,5 +195,110 @@ class HybridRawScoreTest(unittest.TestCase):
         self.assertTrue(self.engine.bm25_scores("奖学金"))
 
 
+class LongQuestionTest(unittest.TestCase):
+    """回归：长口语问句曾被误判为资料不足。
+
+    bigram 分词会把"我上学期挂了两门"切出 ``我上``/``期挂``/``了两``/
+    ``能顺`` 等跨词碎片。如果把它们算进覆盖率分母，本该答得上的问题
+    覆盖率会掉到 14%，被判成 NONE。碎片不是"没答上来的证据"。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "手册.txt").write_text(
+            "第六章 毕业与学位 学生在规定年限内修完培养方案规定的全部课程，"
+            "成绩合格，达到毕业要求，准予毕业。\n"
+            "第五章 宿舍管理 严禁在宿舍内使用大功率电器、私拉电线。\n"
+            "第三条 学生请假分为病假、事假和公假。请假三天以内由辅导员批准；"
+            "一周以上由学生处批准。",
+            encoding="utf-8",
+        )
+        self.engine = SearchEngine(root)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_colloquial_long_question_is_not_refused(self):
+        for question in (
+            "我上学期挂了两门，现在还能顺利毕业吗",
+            "宿舍能不能用小电锅",
+            "请假超过两周找谁批",
+        ):
+            scores = self.engine.bm25_scores(question, top_k=3)
+            report = assess(question, self.engine.bm25, scores)
+            self.assertIsNot(
+                report.level,
+                Confidence.NONE,
+                f"{question} 被误判为资料不足",
+            )
+
+    def test_fragment_words_do_not_count_against_coverage(self):
+        """跨词碎片不该被当成"未登录的真词"。"""
+        from campus_rag.confidence import _looks_like_content_word
+
+        for fragment in ("我上", "能顺", "拿吗", "的了", "和他"):
+            self.assertFalse(
+                _looks_like_content_word(fragment),
+                f"{fragment} 不应被当作实义真词",
+            )
+
+    def test_real_words_are_kept(self):
+        from campus_rag.confidence import _looks_like_content_word
+
+        for word in ("养猫", "入党", "军训", "校车"):
+            self.assertTrue(
+                _looks_like_content_word(word),
+                f"{word} 应被当作实义真词",
+            )
+
+
+class StrictModeTest(unittest.TestCase):
+    """NONE 的用法分两档：默认宽松（交给模型），strict 才硬拒。"""
+
+    def setUp(self):
+        from campus_rag.rag import RAGPipeline
+
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "a.txt").write_text(
+            "国家奖学金每年8000元。\n学生请假三天以内由辅导员批准。",
+            encoding="utf-8",
+        )
+        self.engine = SearchEngine(root)
+        self.llm = _RecordingLLM()
+        self.pipeline = RAGPipeline(self.engine, self.llm)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_lenient_mode_still_calls_llm_with_warning(self):
+        """默认模式下低置信度不硬拦，但要在 Prompt 里提示。"""
+        answer = self.pipeline.answer("军训多久", top_k=2)
+        if answer.refused:
+            self.skipTest("该问题在本语料下没有检索结果，走的是空结果分支")
+        self.assertTrue(self.llm.calls, "应当调用大模型")
+        self.assertIn("相关度偏低", self.llm.calls[-1][-1]["content"])
+
+    def test_strict_mode_refuses_none(self):
+        answer = self.pipeline.answer("军训多久", top_k=2, strict=True)
+        self.assertTrue(answer.refused)
+        self.assertEqual(self.llm.calls, [])
+
+    def test_high_confidence_has_no_warning(self):
+        answer = self.pipeline.answer("奖学金多少钱", top_k=2)
+        self.assertFalse(answer.refused)
+        self.assertNotIn("相关度偏低", self.llm.calls[-1][-1]["content"])
+
+
+class _RecordingLLM:
+    def __init__(self):
+        self.calls = []
+
+    def chat(self, messages):
+        self.calls.append(messages)
+        return "答[1]"
+
+
 if __name__ == "__main__":
     unittest.main()

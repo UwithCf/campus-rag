@@ -106,11 +106,18 @@ class RAGPipeline:
         question: str,
         top_k: int = 3,
         history: list[tuple[str, str]] | None = None,
+        strict: bool = False,
     ) -> RAGAnswer:
         """先检索、评估置信度，再让大模型基于检索结果作答。
 
-        置信度为 NONE 时不调用大模型：既省钱，也避免模型对着无关资料
-        硬编答案。LOW 时仍然作答，但在 Prompt 里提示资料可能不足。
+        置信度的用法分两种策略：
+
+        - 默认（宽松）：只有**完全没有检索结果**才直接拒答。低置信度照样
+          调用大模型，但在 Prompt 里明确告知"资料相关度低，答不了就说无法
+          确定"。词面相关系数无法可靠区分库内库外，硬拦会误伤真实用户，
+          把最终判断交给看得懂语义的模型更稳。
+        - ``strict=True``（严格）：置信度为 NONE 时不调用大模型，直接拒答。
+          适合内网、对编造零容忍、且愿意接受误拒的场景。
         """
         results = self.engine.search(question, top_k=top_k)
         if not results:
@@ -122,7 +129,7 @@ class RAGPipeline:
             )
 
         report = self._confidence(question, top_k)
-        if report.level is Confidence.NONE:
+        if strict and report.level is Confidence.NONE:
             return RAGAnswer(
                 answer=NO_ANSWER,
                 sources=[],
@@ -134,7 +141,7 @@ class RAGPipeline:
             question,
             results,
             history=history,
-            low_confidence=report.level is Confidence.LOW,
+            low_confidence=report.level is not Confidence.HIGH,
         )
         answer = self.llm.chat(messages)
         citations = extract_citations(answer)

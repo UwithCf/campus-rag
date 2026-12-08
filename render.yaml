@@ -1,0 +1,14 @@
+# 免费云平台部署配置（Render / Railway / Koyeb 通用）
+#
+# 部署步骤见 docs/DEPLOY_CLOUD.md。
+
+runtime: python
+
+build:
+  # 核心功能零依赖；PDF 支持需要 pypdf
+  buildCommand: pip install -r requirements-cloud.txt
+
+run:
+  # 平台会注入 PORT，代码会自动监听 0.0.0.0
+  startCommand: python main.py --web --hybrid
+  healthCheckPath: /api/health

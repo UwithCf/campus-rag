@@ -9,6 +9,7 @@ from dataclasses import asdict
 
 from . import __version__
 from .confidence import Confidence, assess
+from .document import PDFUnavailableError, skipped_documents
 from .engine import SearchEngine
 from .hybrid import HybridSearchEngine
 from .llm import LLMClient, LLMConfig, LLMError
@@ -54,8 +55,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="以 JSON 输出检索或回答结果，便于脚本调用",
     )
     parser.add_argument("--web", action="store_true", help="启动 Web 界面")
-    parser.add_argument("--host", default="127.0.0.1", help="Web 监听地址")
-    parser.add_argument("--port", type=int, default=8000, help="Web 端口（默认 8000）")
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="Web 监听地址（默认 127.0.0.1；云平台设置 PORT 时自动用 0.0.0.0）",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Web 端口（默认 8000，或读 PORT 环境变量）",
+    )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
@@ -205,10 +215,21 @@ def print_answer(
     return 0
 
 
+def _warn_skipped() -> None:
+    """提示加载时被跳过的文件——静默吞掉会让用户以为文档已生效。"""
+    skipped = skipped_documents()
+    if not skipped:
+        return
+    print(f"注意：{len(skipped)} 个文件无法解析，已跳过：", file=sys.stderr)
+    for item in skipped[:5]:
+        print(f"  - {item}", file=sys.stderr)
+
+
 def interactive(engine: SearchEngine, top_k: int) -> None:
     mode_label, _ = describe_mode(getattr(engine, "mode", "bm25"))
     print(f"校园知识库检索助手 v{__version__}（{mode_label}）")
     print(f"已加载 {len(engine.documents)} 篇文档，切分为 {len(engine.chunks)} 个片段")
+    _warn_skipped()
     if isinstance(engine, ConversationalSearchEngine):
         print("支持追问（“那一周以上呢”），输入 new 开始新话题，q 退出\n")
     else:
@@ -239,6 +260,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         base_engine = SearchEngine(args.data, chunk_size=args.chunk_size)
+    except PDFUnavailableError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
     except (FileNotFoundError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1

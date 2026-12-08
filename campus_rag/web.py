@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import threading
 import time
 from dataclasses import asdict
@@ -12,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .confidence import ConfidenceReport, assess
+from .document import pdf_available, skipped_documents
 from .engine import SearchEngine
 from .llm import LLMError
 from .query import describe_mode
@@ -175,6 +178,8 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                         "max_question_chars": MAX_QUESTION_CHARS,
                         "multi_turn": True,
                         "confidence": True,
+                        "pdf": pdf_available(),
+                        "skipped": skipped_documents(),
                     }
                 )
                 return
@@ -306,16 +311,70 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
     return CampusRAGHandler
 
 
+def cloud_host_port(
+    host: str | None = None, port: int | None = None
+) -> tuple[str, int]:
+    """解析监听地址，兼容免费云平台（Render / Railway / Koyeb 等）。
+
+    这些平台会注入 ``PORT`` 环境变量，并要求服务监听 ``0.0.0.0`` 才能从
+    外部访问。显式传入的 host/port 优先级最高，其次是环境变量。
+    """
+    env_host = os.environ.get("HOST", "").strip()
+    env_port = os.environ.get("PORT", "").strip()
+
+    resolved_host = host or env_host or "127.0.0.1"
+    if port is not None:
+        resolved_port = port
+    elif env_port:
+        try:
+            resolved_port = int(env_port)
+        except ValueError as exc:
+            raise ValueError(f"PORT 环境变量不是合法端口：{env_port}") from exc
+    else:
+        resolved_port = 8000
+
+    # 平台部署时通常不传 host，但只要设置了 PORT 就说明在容器里，
+    # 此时必须监听全网卡，否则健康检查探不到。
+    if host is None and env_port and not env_host:
+        resolved_host = "0.0.0.0"
+    return resolved_host, resolved_port
+
+
 def serve(
     engine: SearchEngine,
-    host: str = "127.0.0.1",
-    port: int = 8000,
+    host: str | None = None,
+    port: int | None = None,
     pipeline: RAGPipeline | None = None,
 ) -> None:
-    """启动 Web 服务，阻塞直到 Ctrl+C。"""
+    """启动 Web 服务，阻塞直到收到中断信号。
+
+    既可以在本机跑（默认 127.0.0.1:8000），也可以直接部署到免费云平台：
+    平台注入 ``PORT`` 时自动监听 ``0.0.0.0``。
+    """
+    host, port = cloud_host_port(host, port)
     server = ThreadingHTTPServer((host, port), make_handler(engine, pipeline))
+    # 云平台用 SIGTERM 优雅停机；把 close 交给 finally 统一处理
+    stop = threading.Event()
+
+    def _on_signal(signum, frame):  # noqa: ANN001, ARG001
+        stop.set()
+
+    for signal_name in ("SIGTERM", "SIGINT"):
+        signal_value = getattr(signal, signal_name, None)
+        if signal_value is not None:
+            try:
+                signal.signal(signal_value, _on_signal)
+            except (ValueError, OSError):
+                # 非主线程或平台不支持时忽略，退回 KeyboardInterrupt
+                pass
+
     print(f"校园知识库 Web 界面：http://{host}:{port}")
     print(f"已加载 {len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")
+    skipped = skipped_documents()
+    if skipped:
+        print(f"注意：{len(skipped)} 个文件无法解析，已跳过：")
+        for item in skipped[:5]:
+            print(f"  - {item}")
     mode_label, _ = describe_mode(getattr(engine, "mode", "bm25"))
     print(f"检索模式：{mode_label}")
     if pipeline is None:
@@ -323,9 +382,15 @@ def serve(
     else:
         print("AI 回答：已启用")
     print("按 Ctrl+C 停止。")
+
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
     try:
-        server.serve_forever()
+        while not stop.is_set():
+            stop.wait(0.5)
     except KeyboardInterrupt:
-        print("\n服务已停止。")
+        pass
     finally:
+        server.shutdown()
         server.server_close()
+        print("\n服务已停止。")

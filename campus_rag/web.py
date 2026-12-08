@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,11 +12,13 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .engine import SearchEngine
 from .llm import LLMError
+from .query import describe_mode
 from .rag import RAGPipeline
 
 STATIC_DIR = Path(__file__).parent / "static"
 INDEX_FILE = STATIC_DIR / "index.html"
-MAX_BODY_BYTES = 1_000_000
+MAX_BODY_BYTES = 64_000
+MAX_QUESTION_CHARS = 500
 
 
 def _json_bytes(payload: dict) -> bytes:
@@ -28,12 +31,17 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
     class CampusRAGHandler(BaseHTTPRequestHandler):
         server_version = f"campus-rag/{__version__}"
 
+        def _common_headers(self) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+
         def _send_json(self, payload: dict, status: int = 200) -> None:
             body = _json_bytes(payload)
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self._common_headers()
             self.end_headers()
             self.wfile.write(body)
 
@@ -45,6 +53,8 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self._common_headers()
             self.end_headers()
             self.wfile.write(body)
 
@@ -63,6 +73,7 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                         "chunks": len(engine.chunks),
                         "llm": pipeline is not None,
                         "mode": getattr(engine, "mode", "bm25"),
+                        "max_question_chars": MAX_QUESTION_CHARS,
                     }
                 )
                 return
@@ -73,18 +84,33 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                 if not query:
                     self._send_json({"error": "缺少查询参数 q"}, status=400)
                     return
+                if len(query) > MAX_QUESTION_CHARS:
+                    self._send_json(
+                        {"error": f"问题过长（最多 {MAX_QUESTION_CHARS} 字）"},
+                        status=400,
+                    )
+                    return
                 try:
                     top_k = int((params.get("k") or ["3"])[0])
                 except ValueError:
                     top_k = 3
                 top_k = max(1, min(top_k, 10))
+
+                started = time.perf_counter()
                 results = engine.search(query, top_k=top_k)
-                self._send_json(
-                    {
-                        "query": query,
-                        "results": [asdict(result) for result in results],
-                    }
-                )
+                elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+
+                payload = {
+                    "query": query,
+                    "results": [asdict(result) for result in results],
+                    "elapsed_ms": elapsed_ms,
+                }
+                expand = getattr(engine, "expand", None)
+                if callable(expand):
+                    expanded = expand(query)
+                    if expanded != query:
+                        payload["expanded_query"] = expanded
+                self._send_json(payload)
                 return
 
             self._send_json({"error": "not found"}, status=404)
@@ -119,20 +145,33 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
             if not question:
                 self._send_json({"error": "问题不能为空"}, status=400)
                 return
+            if len(question) > MAX_QUESTION_CHARS:
+                self._send_json(
+                    {"error": f"问题过长（最多 {MAX_QUESTION_CHARS} 字）"},
+                    status=400,
+                )
+                return
 
+            started = time.perf_counter()
             try:
                 answer = pipeline.answer(question)
             except LLMError as exc:
                 self._send_json({"error": str(exc)}, status=502)
                 return
+            elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
 
-            self._send_json(
-                {
-                    "question": question,
-                    "answer": answer.answer,
-                    "sources": [asdict(source) for source in answer.sources],
-                }
-            )
+            payload = {
+                "question": question,
+                "answer": answer.answer,
+                "sources": [asdict(source) for source in answer.sources],
+                "elapsed_ms": elapsed_ms,
+            }
+            expand = getattr(getattr(pipeline, "engine", None), "expand", None)
+            if callable(expand):
+                expanded = expand(question)
+                if expanded != question:
+                    payload["expanded_query"] = expanded
+            self._send_json(payload)
 
         def log_message(self, format: str, *args) -> None:
             print(f"[web] {self.address_string()} {format % args}")
@@ -150,11 +189,7 @@ def serve(
     server = ThreadingHTTPServer((host, port), make_handler(engine, pipeline))
     print(f"校园知识库 Web 界面：http://{host}:{port}")
     print(f"已加载 {len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")
-    mode_label = (
-        "BM25 + LSA 混合检索"
-        if getattr(engine, "mode", "bm25") == "hybrid"
-        else "BM25 检索"
-    )
+    mode_label, _ = describe_mode(getattr(engine, "mode", "bm25"))
     print(f"检索模式：{mode_label}")
     if pipeline is None:
         print("AI 回答：未配置（设置 CAMPUS_RAG_* 环境变量后重启即可启用）")

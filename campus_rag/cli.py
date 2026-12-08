@@ -9,6 +9,7 @@ from . import __version__
 from .engine import SearchEngine
 from .hybrid import HybridSearchEngine
 from .llm import LLMClient, LLMConfig, LLMError
+from .query import ExpandedSearchEngine, describe_mode
 from .rag import RAGPipeline
 
 ENV_HELP = """未配置大模型 API。请先设置以下环境变量（Windows PowerShell 示例）：
@@ -39,6 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--hybrid", action="store_true", help="启用 BM25 + LSA 混合检索"
     )
+    parser.add_argument(
+        "--no-expand",
+        action="store_true",
+        help="关闭查询改写（默认会把“挂科”等口语补成“不及格”等正式表述）",
+    )
     parser.add_argument("--web", action="store_true", help="启动 Web 界面")
     parser.add_argument("--host", default="127.0.0.1", help="Web 监听地址")
     parser.add_argument("--port", type=int, default=8000, help="Web 端口（默认 8000）")
@@ -48,12 +54,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def expansion_terms(engine: SearchEngine, question: str) -> list[str]:
+    """返回实际追加的同义词，用于在命令行展示改写结果。"""
+    expand = getattr(engine, "expand", None)
+    if not callable(expand):
+        return []
+    prefix = question.strip()
+    expanded = expand(prefix)
+    if expanded == prefix:
+        return []
+    return expanded[len(prefix) :].split()
+
+
 def print_results(engine: SearchEngine, question: str, top_k: int) -> None:
+    terms = expansion_terms(engine, question)
     results = engine.search(question, top_k=top_k)
-    hybrid = getattr(engine, "mode", "bm25") == "hybrid"
-    mode_label = "BM25 + LSA 混合检索" if hybrid else "BM25 检索"
-    score_label = "融合得分" if hybrid else "得分"
+    mode_label, score_label = describe_mode(getattr(engine, "mode", "bm25"))
     print(f"\n问题：{question}")
+    if terms:
+        print(f"查询改写：{' '.join(terms)}")
     if not results:
         print(f"没有检索到相关内容（{mode_label}），换一种说法试试。")
         return
@@ -69,15 +88,18 @@ def print_results(engine: SearchEngine, question: str, top_k: int) -> None:
 
 
 def print_answer(pipeline: RAGPipeline, question: str, top_k: int) -> int:
-    print(f"\n问题：{question}\n")
+    terms = expansion_terms(pipeline.engine, question)
+    print(f"\n问题：{question}")
+    if terms:
+        print(f"查询改写：{' '.join(terms)}")
+    print()
     try:
         result = pipeline.answer(question, top_k=top_k)
     except LLMError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 
-    hybrid = getattr(pipeline.engine, "mode", "bm25") == "hybrid"
-    score_label = "融合得分" if hybrid else "得分"
+    _, score_label = describe_mode(getattr(pipeline.engine, "mode", "bm25"))
     print(f"回答：\n{result.answer}")
     if result.sources:
         print("\n依据：")
@@ -93,11 +115,7 @@ def print_answer(pipeline: RAGPipeline, question: str, top_k: int) -> int:
 
 
 def interactive(engine: SearchEngine, top_k: int) -> None:
-    mode_label = (
-        "BM25 + LSA 混合检索"
-        if getattr(engine, "mode", "bm25") == "hybrid"
-        else "BM25 检索"
-    )
+    mode_label, _ = describe_mode(getattr(engine, "mode", "bm25"))
     print(f"校园知识库检索助手 v{__version__}（{mode_label}，输入 q 退出）")
     print(f"已加载 {len(engine.documents)} 篇文档，切分为 {len(engine.chunks)} 个片段\n")
     while True:
@@ -126,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     engine = HybridSearchEngine(base_engine) if args.hybrid else base_engine
+    if not args.no_expand:
+        engine = ExpandedSearchEngine(engine)
 
     config = LLMConfig.from_env()
     pipeline = RAGPipeline(engine, LLMClient(config)) if config else None

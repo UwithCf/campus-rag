@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""运行检索评测，生成 eval/report.md。"""
+"""运行检索评测，生成 eval/report*.md。"""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from campus_rag.engine import SearchEngine
 from campus_rag.evaluation import evaluate, format_markdown, load_questions
 from campus_rag.hybrid import HybridSearchEngine
+from campus_rag.query import ExpandedSearchEngine, describe_mode
 
 
 def main() -> int:
@@ -30,21 +31,40 @@ def main() -> int:
         help="评测 BM25 + LSA 混合检索（默认仅 BM25）",
     )
     parser.add_argument(
+        "--expand",
+        action="store_true",
+        help="启用查询改写（口语同义词扩展）",
+    )
+    parser.add_argument(
         "--report", default=str(ROOT / "eval" / "report.md"), help="报告输出路径"
     )
     args = parser.parse_args()
 
     base_engine = SearchEngine(args.data)
     engine = HybridSearchEngine(base_engine) if args.hybrid else base_engine
+    if args.expand:
+        engine = ExpandedSearchEngine(engine)
     questions = load_questions(args.questions)
     if not questions:
         print("评测题为空。", file=sys.stderr)
         return 1
 
     report = evaluate(engine, questions, k=args.k)
-    Path(args.report).write_text(format_markdown(report), encoding="utf-8")
+    mode_label, _ = describe_mode(getattr(engine, "mode", "bm25"))
+    notes = [
+        f"检索模式：{mode_label}",
+        f"知识库：{len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段",
+        f"评测集：{Path(args.questions).name}",
+    ]
+    Path(args.report).write_text(
+        format_markdown(
+            report,
+            title=f"检索评测报告 · {mode_label}",
+            notes=notes,
+        ),
+        encoding="utf-8",
+    )
 
-    mode_label = "BM25 + LSA 混合检索" if args.hybrid else "BM25 检索"
     print(f"检索模式：{mode_label}")
     print(f"知识库：{len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")
     print(f"问题数量：{report.total}")

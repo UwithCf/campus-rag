@@ -132,21 +132,29 @@ def _escape_cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def format_markdown(report: EvalReport) -> str:
+def format_markdown(
+    report: EvalReport,
+    title: str = "检索评测报告",
+    notes: list[str] | None = None,
+) -> str:
     """把评测结果渲染成 Markdown，方便直接提交到仓库。"""
-    lines = [
-        "# 检索评测报告",
-        "",
-        f"- 问题数量：{report.total}",
-        f"- Recall@{report.k}：{report.recall:.1%}",
-        f"- MRR@{report.k}：{report.mrr:.3f}",
-        f"- Top-1 命中率：{report.top1:.1%}",
-        "",
-        "命中标准：返回片段包含该题答案关键词（不限制来源文档）。",
-        "",
-        "| # | 问题 | 期望来源 | 首次命中排名 | 实际 Top-1 来源 | 得分 |",
-        "|---|---|---|---|---|---|",
-    ]
+    lines = [f"# {title}", ""]
+    if notes:
+        lines.extend(f"- {note}" for note in notes)
+        lines.append("")
+    lines.extend(
+        [
+            f"- 问题数量：{report.total}",
+            f"- Recall@{report.k}：{report.recall:.1%}",
+            f"- MRR@{report.k}：{report.mrr:.3f}",
+            f"- Top-1 命中率：{report.top1:.1%}",
+            "",
+            "命中标准：返回片段包含该题答案关键词（不限制来源文档）。",
+            "",
+            "| # | 问题 | 期望来源 | 首次命中排名 | 实际 Top-1 来源 | 得分 |",
+            "|---|---|---|---|---|---|",
+        ]
+    )
     for index, row in enumerate(report.rows, start=1):
         rank = str(row.rank) if row.rank else "未命中"
         top_source = row.top_source or "—"

@@ -57,9 +57,14 @@ class LSATest(unittest.TestCase):
     def test_empty_query_has_no_scores(self):
         self.assertEqual(self.index.scores(""), [0.0] * len(self.documents))
 
+    def test_embedding_norms_are_precomputed(self):
+        self.assertEqual(len(self.index.embedding_norms), len(self.documents))
+        self.assertGreater(max(self.index.embedding_norms), 0)
+
     def test_tiny_corpus_does_not_crash(self):
         index = LSAIndex(["只有一句话。"])
         self.assertEqual(index.scores("一句话"), [0.0])
+        self.assertEqual(index.embedding_norms, [0.0])
 
 
 class HybridEngineTest(unittest.TestCase):

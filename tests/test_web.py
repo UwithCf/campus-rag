@@ -3,14 +3,16 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from campus_rag.bm25 import SearchResult
 from campus_rag.engine import SearchEngine
+from campus_rag.query import ExpandedSearchEngine
 from campus_rag.rag import RAGAnswer
-from campus_rag.web import make_handler
+from campus_rag.web import MAX_QUESTION_CHARS, make_handler
 
 
 class FakePipeline:
@@ -61,10 +63,14 @@ class WebTest(unittest.TestCase):
         cls.port = cls.server.server_address[1]
         cls.llm_server, cls.llm_thread = start_server(cls.engine, FakePipeline())
         cls.llm_port = cls.llm_server.server_address[1]
+        cls.expanded_server, cls.expanded_thread = start_server(
+            ExpandedSearchEngine(cls.engine), None
+        )
+        cls.expanded_port = cls.expanded_server.server_address[1]
 
     @classmethod
     def tearDownClass(cls):
-        for server in (cls.server, cls.llm_server):
+        for server in (cls.server, cls.llm_server, cls.expanded_server):
             server.shutdown()
             server.server_close()
         cls.tmp.cleanup()
@@ -82,6 +88,8 @@ class WebTest(unittest.TestCase):
         self.assertEqual(payload["documents"], 1)
         self.assertGreaterEqual(payload["chunks"], 1)
         self.assertFalse(payload["llm"])
+        self.assertEqual(payload["mode"], "bm25")
+        self.assertEqual(payload["max_question_chars"], MAX_QUESTION_CHARS)
 
     def test_search(self):
         status, body = http_request(
@@ -91,11 +99,34 @@ class WebTest(unittest.TestCase):
         payload = json.loads(body)
         self.assertEqual(len(payload["results"]), 1)
         self.assertEqual(payload["results"][0]["source"], "手册.txt")
+        self.assertGreaterEqual(payload["elapsed_ms"], 0)
+        self.assertNotIn("expanded_query", payload)
 
     def test_search_requires_query(self):
         status, body = http_request(self.port, "/api/search")
         self.assertEqual(status, 400)
         self.assertIn("error", json.loads(body))
+
+    def test_search_rejects_overlong_query(self):
+        status, body = http_request(
+            self.port, "/api/search?q=" + "a" * (MAX_QUESTION_CHARS + 1)
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("问题过长", json.loads(body)["error"])
+
+    def test_search_reports_query_expansion(self):
+        status, body = http_request(
+            self.expanded_port,
+            "/api/search?q=" + urllib.parse.quote("挂科"),
+        )
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertIn("不及格", payload["expanded_query"])
+
+    def test_health_reports_expanded_mode(self):
+        status, body = http_request(self.expanded_port, "/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["mode"], "bm25+expand")
 
     def test_unknown_path(self):
         status, _ = http_request(self.port, "/api/nope")
@@ -123,3 +154,13 @@ class WebTest(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertIn("不能为空", json.loads(body)["error"])
+
+    def test_ask_rejects_overlong_question(self):
+        status, body = http_request(
+            self.llm_port,
+            "/api/ask",
+            method="POST",
+            payload={"question": "a" * (MAX_QUESTION_CHARS + 1)},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("问题过长", json.loads(body)["error"])

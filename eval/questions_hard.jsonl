@@ -1,0 +1,15 @@
+{"question": "挂科了还能顺利毕业吗", "expected_source": "学生手册节选.txt", "keywords": ["补考", "重修"]}
+{"question": "宿舍能用电磁炉吗", "expected_source": "学生手册节选.txt", "keywords": ["大功率电器"]}
+{"question": "考试拿手机进考场会怎样", "expected_source": "学生手册节选.txt", "keywords": ["手机", "零分"]}
+{"question": "想换专业要提前多久申请", "expected_source": "学生手册节选.txt", "keywords": ["转专业", "大一"]}
+{"question": "补考没过还有机会吗", "expected_source": "学生手册节选.txt", "keywords": ["重修"]}
+{"question": "宿舍卫生谁来负责", "expected_source": "学生手册节选.txt", "keywords": ["值日"]}
+{"question": "毕业证和学位证是一回事吗", "expected_source": "学生手册节选.txt", "keywords": ["毕业证书", "学士学位"]}
+{"question": "奖学金一般什么时候评选", "expected_source": "学生手册节选.txt", "keywords": ["奖学金", "当年通知"]}
+{"question": "在校证明能在网上申请吗", "expected_source": "教务常见问题.txt", "keywords": ["在线申请"]}
+{"question": "教室借来办活动还要准备什么", "expected_source": "教务常见问题.txt", "keywords": ["活动方案", "安全承诺书"]}
+{"question": "学费不够可以申请贷款吗", "expected_source": "学生手册节选.txt", "keywords": ["助学贷款"]}
+{"question": "考试作弊最严重会怎么处理", "expected_source": "学生手册节选.txt", "keywords": ["开除学籍"]}
+{"question": "新生复查不合格还能上学吗", "expected_source": "学生手册节选.txt", "keywords": ["取消入学资格"]}
+{"question": "请假超过一周找谁批", "expected_source": "学生手册节选.txt", "keywords": ["学生处"]}
+{"question": "成绩有异议去哪里申诉", "expected_source": "学生手册节选.txt", "keywords": ["开课学院", "复查"]}

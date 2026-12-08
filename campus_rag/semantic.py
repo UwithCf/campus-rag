@@ -62,6 +62,7 @@ class LSAIndex:
         self.texts = texts
         self.basis: list[list[float]] = []
         self.embeddings: list[list[float]] = []
+        self.embedding_norms: list[float] = []
         self.idf: dict[str, float] = {}
         self.position: dict[str, int] = {}
         self._build()
@@ -104,6 +105,7 @@ class LSAIndex:
         non_empty = sum(1 for document in documents if document)
         if non_empty < 2 or len(self.position) < 2:
             self.embeddings = [[] for _ in self.texts]
+            self.embedding_norms = [0.0 for _ in self.texts]
             return
 
         dimensions = min(
@@ -170,6 +172,8 @@ class LSAIndex:
             ]
             for document in documents
         ]
+        # 片段向量在索引生命周期内不变，范数只算一次；检索时省掉 O(语料×维度) 的重复开方。
+        self.embedding_norms = [_norm(embedding) for embedding in self.embeddings]
 
     def _query_vector(self, query: str) -> list[float]:
         counts = Counter(tokenize(query))
@@ -202,12 +206,10 @@ class LSAIndex:
             return [0.0] * len(self.texts)
 
         results: list[float] = []
-        for embedding in self.embeddings:
-            if not embedding:
-                results.append(0.0)
-                continue
-            embedding_norm = _norm(embedding)
-            if embedding_norm < _EPSILON:
+        for embedding, embedding_norm in zip(
+            self.embeddings, self.embedding_norms
+        ):
+            if not embedding or embedding_norm < _EPSILON:
                 results.append(0.0)
                 continue
             similarity = sum(

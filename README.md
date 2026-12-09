@@ -26,7 +26,7 @@ campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助
 - **置信度拒答**：资料确实答不了时直接说“无法确定”，而不是对着无关内容硬编
 - 接入任意 OpenAI Chat Completions 兼容的大模型，生成带 `[1] [2]` 引用编号的回答
 - 零依赖 Web 界面，检索 / AI 回答双模式，显示耗时、改写与置信度提示
-- 176 个单元测试 + 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
+- 179 个单元测试 + 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
 - 自带性能基准：28 个片段下混合检索单次查询约 0.22 ms（含置信度评估）
 - LSA 索引可落盘缓存，二次启动 20~44 倍加速（随语料规模提升）
 - **全程零第三方依赖**，clone 下来就能跑
@@ -204,7 +204,7 @@ campus-rag/
 ├── scripts/
 │   ├── evaluate.py    # 一键跑评测（--hybrid / --expand）
 │   └── benchmark.py   # 一键跑性能基准
-├── tests/             # 176 个单元测试
+├── tests/             # 179 个单元测试
 ├── docs/
 │   ├── ui.jpg         # Web 检索界面截图
 │   ├── ui-ai.jpg      # Web AI 回答截图
@@ -381,7 +381,7 @@ A: 命中「第八条 辅修第二专业」,得分 32.787（与其他问题并�
 
 ```bash
 # 纯 BM25 基线
-python scripts/evaluate.py --k 5
+python scripts/evaluate.py --k 5 --report eval/report.md
 
 # 混合检索
 python scripts/evaluate.py --k 5 --hybrid --report eval/report_hybrid.md
@@ -390,6 +390,8 @@ python scripts/evaluate.py --k 5 --hybrid --report eval/report_hybrid.md
 python scripts/evaluate.py --k 5 --hybrid --expand \
   --questions eval/questions_hard.jsonl --report eval/report_hard.md
 ```
+
+`--report` 不填就只在终端打印指标、不落盘（避免随手跑一次就把上面这三份存档报告覆盖掉，模式不同的数字混进去很难发现）。
 
 完整逐题结果见 [eval/report.md](eval/report.md)、[eval/report_hybrid.md](eval/report_hybrid.md) 和 [eval/report_hard.md](eval/report_hard.md)。这个评测集也是后续调优的基线：换分词、改切分、上向量检索，都先跑一遍再下结论。
 
@@ -479,7 +481,7 @@ python main.py --web --hybrid
 - **置信度拒答**：融合分只反映名次，改用 BM25 绝对分 + 覆盖率组合判定，库内 0 误拒
 - **多轮追问**：追问继承上一轮话题，历史只存用户原话，避免上下文逐轮膨胀
 - 零依赖 Web 界面，显示耗时、改写与置信度提示，快速连点不会串答案
-- 176 个单元测试 + 45 道两套评测，有基线、有消融、有性能数据
+- 179 个单元测试 + 45 道两套评测，有基线、有消融、有性能数据
 - 设计取舍、失败模式和面试讲法记录在 [docs/DESIGN.md](docs/DESIGN.md)
 
 ## 关于示例数据

@@ -1,5 +1,7 @@
 import json
 import math
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -130,6 +132,68 @@ class EvaluateTest(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 load_questions(path)
+
+
+class EvaluateScriptReportPolicyTest(unittest.TestCase):
+    """守住 `evaluate.py` 的报告落盘策略。
+
+    以前 `--report` 默认就是仓库里的 `eval/report.md`，裸跑一次就把存档的
+    BM25 基线覆盖成别的模式的结果，README 却还写着「report.md 是 BM25 报告」。
+    这里用 subprocess 真跑脚本，确认默认不写文件、显式指定才写。
+    """
+
+    REPO = Path(__file__).resolve().parent.parent
+    SCRIPT = REPO / "scripts" / "evaluate.py"
+
+    def run_script(self, *args):
+        # cwd 固定在仓库根，--data 指到 data/，避免依赖调用者的目录。
+        cmd = [
+            sys.executable,
+            str(self.SCRIPT),
+            "--data",
+            str(self.REPO / "data"),
+            *args,
+        ]
+        return subprocess.run(
+            cmd,
+            cwd=str(self.REPO),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+
+    def test_default_does_not_write_any_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            before = {p.name for p in Path(tmp).iterdir()}
+            proc = self.run_script("--k", "3")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("报告未落盘", proc.stdout)
+            self.assertEqual({p.name for p in Path(tmp).iterdir()}, before)
+
+    def test_archived_report_is_not_touched_by_bare_run(self):
+        # 关键回归：仓库里的 eval/report.md 在裸跑前后必须字节相同。
+        archived = self.REPO / "eval" / "report.md"
+        self.assertTrue(archived.exists(), "评测存档报告不见了")
+        before = archived.read_bytes()
+        proc = self.run_script("--k", "3")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(
+            archived.read_bytes(),
+            before,
+            "裸跑覆盖了 eval/report.md，存档报告被污染",
+        )
+
+    def test_explicit_report_path_writes_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "custom.md"
+            proc = self.run_script("--k", "3", "--report", str(target))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(target.exists(), "显式 --report 没有写出文件")
+            text = target.read_text(encoding="utf-8")
+            self.assertIn("检索评测报告", text)
+            self.assertIn("Recall@3", text)
 
 
 if __name__ == "__main__":

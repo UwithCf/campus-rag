@@ -42,7 +42,9 @@ def main() -> int:
         help="启用查询改写（口语同义词扩展）",
     )
     parser.add_argument(
-        "--report", default=str(ROOT / "eval" / "report.md"), help="报告输出路径"
+        "--report",
+        default=None,
+        help="报告输出路径（默认不写文件，只打印指标）",
     )
     parser.add_argument(
         "--json",
@@ -93,14 +95,24 @@ def main() -> int:
         f"知识库：{len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段",
         f"评测集：{Path(args.questions).name}",
     ]
-    Path(args.report).write_text(
-        format_markdown(
-            report,
-            title=f"检索评测报告 · {mode_label}",
-            notes=notes,
-        ),
-        encoding="utf-8",
-    )
+    # 只有显式传 --report 才写文件。
+    #
+    # 以前 --report 默认就是 eval/report.md，于是任何一次裸跑
+    # `python scripts/evaluate.py` 都会把仓库存档的 BM25 基线报告悄悄覆盖掉
+    # —— 换个 --hybrid 再跑一次，eval/report.md 就变成混合检索的结果，
+    # 而 README 里还写着「report.md 是 BM25 报告」，存档和文档对不上，
+    # 且 git diff 里只显示「数字变了」，看不出是被别的模式覆盖的。
+    # 现在的规则：默认不落盘，要存档就自己写清楚路径。
+    if args.report:
+        target = Path(args.report)
+        target.write_text(
+            format_markdown(
+                report,
+                title=f"检索评测报告 · {mode_label}",
+                notes=notes,
+            ),
+            encoding="utf-8",
+        )
 
     if args.json:
         payload = {
@@ -120,7 +132,10 @@ def main() -> int:
         print(f"Top-1 命中率：{report.top1:.1%}")
         print(f"Hit@3：{report.hit3:.1%}")
         print(f"nDCG@{report.k}：{report.ndcg:.3f}")
-        print(f"报告已写入：{args.report}")
+        if args.report:
+            print(f"报告已写入：{args.report}")
+        else:
+            print("报告未落盘（加 --report 路径可存档）")
 
     failures: list[str] = []
     thresholds = (

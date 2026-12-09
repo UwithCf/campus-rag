@@ -346,7 +346,7 @@ A：LSA 的检索结果不可复现。词项顺序取自 `Counter` 的迭代，�
 python -m unittest discover -s tests -v
 
 # 评测
-python scripts/evaluate.py --k 5
+python scripts/evaluate.py --k 5 --report eval/report.md
 python scripts/evaluate.py --k 5 --hybrid --report eval/report_hybrid.md
 python scripts/evaluate.py --k 5 --hybrid --expand \
   --questions eval/questions_hard.jsonl --report eval/report_hard.md

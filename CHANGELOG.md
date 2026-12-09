@@ -1,5 +1,31 @@
 # Changelog
 
+## 未发布
+
+### 修复
+
+- **`evaluate.py` 裸跑会覆盖存档的评测报告**：`--report` 原来默认就是
+  `eval/report.md`，于是任何一次 `python scripts/evaluate.py` 都会把仓库里
+  存档的 BM25 基线悄悄覆盖成当次模式的结果——换成 `--hybrid` 再跑一次，
+  `report.md` 就变成了混合检索的数字，而 README 里还写着「report.md 是
+  BM25 报告」，且 git diff 只显示「数字变了」，从 diff 里看不出是被别的
+  模式覆盖的。现在 `--report` 默认不落盘，只在终端打印指标；要存档就写清
+  路径。README / DESIGN 里的复现命令同步补上 `--report`。
+- **`eval/report_hard.md` 存档的模式是错的**：标题写着「BM25 + LSA 混合检索」
+  （缺「+ 查询改写」），数字也是没带 `--expand` 的结果
+  （Recall 93.3% / MRR 0.889 / Top-1 86.7%），而 README 声称它是
+  「混合检索 + 查询改写」。已按正确参数重新生成，与 README 的
+  100.0% / 0.956 / 93.3% 一致。
+- **`eval/report.md` 变成了混合检索的结果**：与 `report_hybrid.md` 字节完全
+  相同，已重新生成为 BM25 基线（Recall 100.0% / MRR 0.967 / Top-1 93.3%）。
+
+### 测试
+
+- 新增 `EvaluateScriptReportPolicyTest`（3 个用例，用 subprocess 真跑脚本）：
+  裸跑不写任何文件、仓库里的 `eval/report.md` 裸跑前后字节不变、显式
+  `--report` 才写。此前 `tests/` 完全没覆盖 `scripts/`，这个缺陷才一直没被发现。
+- 176 → 179。
+
 ## v0.7.1 (2026-12-08)
 
 ### 新增

@@ -12,6 +12,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install optional PDF dependency
+        # 核心功能零依赖，但 PDF 相关代码要在 CI 里真跑到：不装 pypdf 的话
+        # 三个 PDF 测试会被 skip，而 PDF 解析恰恰是最容易出问题的一块。
+        run: python -m pip install --quiet "pypdf>=4.0"
       - name: Compile
         run: python -m compileall -q campus_rag scripts main.py
       - name: Run unit tests

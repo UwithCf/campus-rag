@@ -114,8 +114,14 @@ class PDFTest(unittest.TestCase):
                 _read_pdf(path)
         self.assertIn("pip install pypdf", str(context.exception))
 
+    @unittest.skipUnless(pdf_available(), "未安装 pypdf")
     def test_broken_pdf_does_not_break_whole_load(self):
-        """一个坏 PDF 不该让整个知识库加载失败。"""
+        """一个坏 PDF 不该让整个知识库加载失败。
+
+        需要 pypdf 在场才有意义：没装时 `load_documents` 会按设计抛
+        `PDFUnavailableError`（缺可选依赖要大声告诉用户，而不是静默跳过），
+        那是另一个测试覆盖的行为，不是「坏文件被跳过」。
+        """
         (self.root / "broken.pdf").write_bytes(b"%PDF-1.4\nnot really a pdf")
         (self.root / "ok.txt").write_text("奖学金每年8000元。", encoding="utf-8")
 

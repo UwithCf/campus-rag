@@ -1,0 +1,26 @@
+[tool.ruff]
+# 显式钉住行宽与目标版本：ruff 不读任何配置文件时会用默认值，
+# 而默认规则集随版本变化（0.17 的默认比 0.4 大得多），
+# 同一份代码在别人的机器上可能突然报一堆风格错误。
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # bugbear
+    "SIM", # flake8-simplify
+    "PIE", # flake8-pie
+]
+ignore = [
+    "E501", # 行宽交给 formatter，中文注释按字符数算容易误报
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试里用类属性当夹具是正常写法，不必加 ClassVar。
+"tests/*.py" = ["RUF012"]
+# 脚本要先 sys.path.insert 才能 import 本包，导入必然不在文件顶部。
+"scripts/*.py" = ["E402"]

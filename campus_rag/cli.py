@@ -14,7 +14,7 @@ from .engine import SearchEngine
 from .hybrid import HybridSearchEngine
 from .llm import LLMClient, LLMConfig, LLMError
 from .query import ConversationalSearchEngine, ExpandedSearchEngine, describe_mode
-from .rag import NO_ANSWER_HINT, ConversationalRAG, RAGPipeline
+from .rag import NO_ANSWER_HINT, RAGPipeline
 
 ENV_HELP = """未配置大模型 API。请先设置以下环境变量（Windows PowerShell 示例）：
 
@@ -35,15 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("question", nargs="*", help="要检索的问题；留空则进入交互模式")
     parser.add_argument("--data", default="data", help="文档目录（默认 data/）")
     parser.add_argument("--top-k", type=int, default=3, help="返回片段数量（默认 3）")
-    parser.add_argument(
-        "--chunk-size", type=int, default=300, help="单个片段长度上限（默认 300）"
-    )
-    parser.add_argument(
-        "--answer", action="store_true", help="调用大模型生成带引用的回答"
-    )
-    parser.add_argument(
-        "--hybrid", action="store_true", help="启用 BM25 + LSA 混合检索"
-    )
+    parser.add_argument("--chunk-size", type=int, default=300, help="单个片段长度上限（默认 300）")
+    parser.add_argument("--answer", action="store_true", help="调用大模型生成带引用的回答")
+    parser.add_argument("--hybrid", action="store_true", help="启用 BM25 + LSA 混合检索")
     parser.add_argument(
         "--no-expand",
         action="store_true",
@@ -66,9 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Web 端口（默认 8000，或读 PORT 环境变量）",
     )
-    parser.add_argument(
-        "--version", action="version", version=f"%(prog)s {__version__}"
-    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
 
@@ -133,10 +125,7 @@ def print_results(
     print(f"检索到 {len(results)} 个相关片段（{mode_label}）：\n")
     for rank, result in enumerate(results, start=1):
         preview = " ".join(result.text.split())
-        print(
-            f"[{rank}] {result.source} · 片段 {result.index} · "
-            f"{score_label} {result.score:.2f}"
-        )
+        print(f"[{rank}] {result.source} · 片段 {result.index} · {score_label} {result.score:.2f}")
         print(f"    {preview}\n")
 
 
@@ -207,8 +196,7 @@ def print_answer(
         for rank, source in enumerate(result.sources, start=1):
             preview = " ".join(source.text.split())
             print(
-                f"[{rank}] {source.source} · 片段 {source.index} · "
-                f"{score_label} {source.score:.2f}"
+                f"[{rank}] {source.source} · 片段 {source.index} · {score_label} {source.score:.2f}"
             )
             print(f"    {preview}")
     print()
@@ -300,9 +288,7 @@ def main(argv: list[str] | None = None) -> int:
         if not question:
             print("错误：--answer 需要提供问题。", file=sys.stderr)
             return 2
-        return print_answer(
-            pipeline, question, args.top_k, json_output=args.json
-        )
+        return print_answer(pipeline, question, args.top_k, json_output=args.json)
 
     if args.json and not question:
         print(

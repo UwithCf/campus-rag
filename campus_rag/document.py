@@ -65,9 +65,7 @@ def _read_docx(path: Path) -> str:
 
     paragraphs: list[str] = []
     for paragraph in root.iter(f"{_WORD_NS}p"):
-        text = "".join(
-            node.text or "" for node in paragraph.iter(f"{_WORD_NS}t")
-        ).strip()
+        text = "".join(node.text or "" for node in paragraph.iter(f"{_WORD_NS}t")).strip()
         if text:
             paragraphs.append(text)
     return "\n\n".join(paragraphs)
@@ -151,8 +149,7 @@ def load_documents(root: str | Path) -> list[Document]:
 
     if not documents and empty_pdfs:
         raise ValueError(
-            "这些 PDF 没有抽取到文字（很可能是扫描件，需要 OCR）："
-            f"{'、'.join(empty_pdfs[:3])}"
+            f"这些 PDF 没有抽取到文字（很可能是扫描件，需要 OCR）：{'、'.join(empty_pdfs[:3])}"
         )
     return documents
 

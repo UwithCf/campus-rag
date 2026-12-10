@@ -100,9 +100,7 @@ def is_relevant(result: SearchResult, question: EvalQuestion) -> bool:
     return result.source == question.expected_source
 
 
-def first_relevant_rank(
-    results: list[SearchResult], question: EvalQuestion
-) -> int | None:
+def first_relevant_rank(results: list[SearchResult], question: EvalQuestion) -> int | None:
     """返回第一个相关片段的排名（从 1 开始）；没命中返回 None。"""
     for rank, result in enumerate(results, start=1):
         if is_relevant(result, question):
@@ -110,9 +108,7 @@ def first_relevant_rank(
     return None
 
 
-def evaluate(
-    engine: SearchEngine, questions: list[EvalQuestion], k: int = 5
-) -> EvalReport:
+def evaluate(engine: SearchEngine, questions: list[EvalQuestion], k: int = 5) -> EvalReport:
     """对检索内核跑一遍评测集。
 
     除 Recall、MRR、Top-1 外，额外计算 Hit@3 和 nDCG@K。
@@ -145,15 +141,9 @@ def evaluate(
                 hit3 += 1
 
         relevances = [1 if is_relevant(result, question) else 0 for result in results]
-        dcg = sum(
-            relevance / math.log2(index + 2)
-            for index, relevance in enumerate(relevances)
-        )
+        dcg = sum(relevance / math.log2(index + 2) for index, relevance in enumerate(relevances))
         ideal = sorted(relevances, reverse=True)
-        idcg = sum(
-            relevance / math.log2(index + 2)
-            for index, relevance in enumerate(ideal)
-        )
+        idcg = sum(relevance / math.log2(index + 2) for index, relevance in enumerate(ideal))
         ndcg_sum += dcg / idcg if idcg else 0.0
 
         top = results[0] if results else None

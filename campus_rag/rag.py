@@ -22,8 +22,7 @@ SYSTEM_PROMPT = """你是一个校园知识库问答助手。请严格依据下�
 
 NO_ANSWER = "根据现有资料无法确定。"
 NO_ANSWER_HINT = (
-    "知识库里没有找到能回答这个问题的资料。"
-    "可以换个说法，或者把相关文件放进 data/ 目录后重启。"
+    "知识库里没有找到能回答这个问题的资料。可以换个说法，或者把相关文件放进 data/ 目录后重启。"
 )
 _CITATION_RE = re.compile(r"\[(\d+)\]")
 
@@ -53,11 +52,7 @@ def extract_citations(answer: str) -> list[int]:
 
 def invalid_citations(answer: str, source_count: int) -> list[int]:
     """返回越界或小于 1 的引用编号，用于提示模型引用错误。"""
-    return [
-        index
-        for index in extract_citations(answer)
-        if index < 1 or index > source_count
-    ]
+    return [index for index in extract_citations(answer) if index < 1 or index > source_count]
 
 
 def build_messages(
@@ -75,9 +70,7 @@ def build_messages(
     blocks = []
     for index, result in enumerate(results, start=1):
         source = html.escape(result.source, quote=True)
-        blocks.append(
-            f'<doc id="{index}" source="{source}">\n{result.text}\n</doc>'
-        )
+        blocks.append(f'<doc id="{index}" source="{source}">\n{result.text}\n</doc>')
     context = "\n\n".join(blocks)
     user = f"资料：\n{context}\n\n问题：{question}"
     if low_confidence:
@@ -158,7 +151,6 @@ class RAGPipeline:
         return assess(question, self.engine.bm25, scores)
 
 
-
 def _accepts_history(pipeline: object) -> bool:
     """检测 pipeline.answer 是否接受 history 参数。"""
     answer = getattr(pipeline, "answer", None)
@@ -171,9 +163,7 @@ def _accepts_history(pipeline: object) -> bool:
     parameters = signature.parameters
     if "history" in parameters:
         return True
-    return any(
-        p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
-    )
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
 
 
 class ConversationalRAG:

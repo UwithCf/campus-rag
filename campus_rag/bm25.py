@@ -82,9 +82,7 @@ class BM25:
             freq = term_freq.get(term)
             if not freq:
                 continue
-            denominator = (
-                freq + self.k1 * (1 - self.b + self.b * length / self.avg_length)
-            )
+            denominator = freq + self.k1 * (1 - self.b + self.b * length / self.avg_length)
             score += self.idf.get(term, 0.0) * freq * (self.k1 + 1) / denominator
         return score
 
@@ -94,10 +92,7 @@ class BM25:
         if not query_tokens:
             return []
 
-        scored = [
-            (index, self.score(query_tokens, index))
-            for index in range(self.corpus_size)
-        ]
+        scored = [(index, self.score(query_tokens, index)) for index in range(self.corpus_size)]
         scored = [(index, score) for index, score in scored if score > 0]
         scored.sort(key=lambda item: item[1], reverse=True)
         return scored[:k]

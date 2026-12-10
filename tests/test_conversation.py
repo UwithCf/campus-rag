@@ -63,9 +63,7 @@ class ResolveTest(unittest.TestCase):
             "国家奖学金每年8000元，申请需成绩优良。",
             encoding="utf-8",
         )
-        self.engine = ConversationalSearchEngine(
-            HybridSearchEngine(SearchEngine(root))
-        )
+        self.engine = ConversationalSearchEngine(HybridSearchEngine(SearchEngine(root)))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -82,9 +80,7 @@ class ResolveTest(unittest.TestCase):
     def test_standalone_question_not_modified(self):
         """换话题时不该被上一轮污染。"""
         self.engine.search("请假三天谁批", top_k=2)
-        self.assertEqual(
-            self.engine.resolve("宿舍能用电磁炉吗"), "宿舍能用电磁炉吗"
-        )
+        self.assertEqual(self.engine.resolve("宿舍能用电磁炉吗"), "宿舍能用电磁炉吗")
 
     def test_remember_stores_original_not_resolved(self):
         """关键约束：存的必须是用户原话。
@@ -159,13 +155,10 @@ class ConversationalRAGTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         (root / "手册.txt").write_text(
-            "学生请假三天以内由辅导员批准；一周以上由学生处批准。\n"
-            "国家奖学金每年8000元。",
+            "学生请假三天以内由辅导员批准；一周以上由学生处批准。\n国家奖学金每年8000元。",
             encoding="utf-8",
         )
-        engine = ConversationalSearchEngine(
-            HybridSearchEngine(SearchEngine(root))
-        )
+        engine = ConversationalSearchEngine(HybridSearchEngine(SearchEngine(root)))
         self.llm = FakeLLM()
         self.conv = ConversationalRAG(RAGPipeline(engine, self.llm), max_turns=2)
 

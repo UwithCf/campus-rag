@@ -38,12 +38,8 @@ class EngineTest(unittest.TestCase):
     def test_search_returns_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "奖学金.txt").write_text(
-                "国家奖学金每年8000元。", encoding="utf-8"
-            )
-            (root / "宿舍.txt").write_text(
-                "宿舍禁止使用大功率电器。", encoding="utf-8"
-            )
+            (root / "奖学金.txt").write_text("国家奖学金每年8000元。", encoding="utf-8")
+            (root / "宿舍.txt").write_text("宿舍禁止使用大功率电器。", encoding="utf-8")
             engine = SearchEngine(root)
             results = engine.search("奖学金", top_k=1)
             self.assertEqual(results[0].source, "奖学金.txt")

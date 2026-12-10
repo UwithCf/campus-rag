@@ -112,12 +112,8 @@ class HybridEngineTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        (root / "教务.txt").write_text(
-            "补考仍不及格的学生应当重修该课程。", encoding="utf-8"
-        )
-        (root / "宿舍.txt").write_text(
-            "宿舍严禁使用大功率电器，不得私拉电线。", encoding="utf-8"
-        )
+        (root / "教务.txt").write_text("补考仍不及格的学生应当重修该课程。", encoding="utf-8")
+        (root / "宿舍.txt").write_text("宿舍严禁使用大功率电器，不得私拉电线。", encoding="utf-8")
         (root / "奖助.txt").write_text(
             "国家奖学金每年8000元，助学金需要家庭经济困难证明。",
             encoding="utf-8",

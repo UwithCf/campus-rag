@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .bm25 import SearchResult
 from .engine import SearchEngine
-from .semantic import LSAIndex, LSAConfig
+from .semantic import LSAConfig, LSAIndex
 
 SCORE_SCALE = 1000.0
 
@@ -37,7 +37,7 @@ def rrf_fuse(
         raise ValueError("k 必须大于 0")
 
     scores: dict[int, float] = {}
-    for ranking, weight in zip(rankings, weights):
+    for ranking, weight in zip(rankings, weights, strict=True):
         for rank, index in enumerate(ranking, start=1):
             scores[index] = scores.get(index, 0.0) + weight / (k + rank)
     return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
@@ -75,12 +75,8 @@ class HybridSearchEngine:
             top_k * self.config.candidate_multiplier,
             self.config.min_candidates,
         )
-        bm25_ranking = [
-            index for index, _ in self.bm25.top_k(query, k=candidates)
-        ]
-        lsa_ranking = [
-            index for index, _ in self.lsa.search(query, top_k=candidates)
-        ]
+        bm25_ranking = [index for index, _ in self.bm25.top_k(query, k=candidates)]
+        lsa_ranking = [index for index, _ in self.lsa.search(query, top_k=candidates)]
         if not bm25_ranking and not lsa_ranking:
             return []
 

@@ -79,9 +79,7 @@ class EvaluateTest(unittest.TestCase):
         self.assertIsNone(report.rows[1].rank)
 
     def test_markdown_report(self):
-        report = evaluate(
-            FakeEngine(), [EvalQuestion("q1", "a.txt", ["奖学金"])], k=5
-        )
+        report = evaluate(FakeEngine(), [EvalQuestion("q1", "a.txt", ["奖学金"])], k=5)
         markdown = format_markdown(report)
         self.assertIn("Recall@5", markdown)
         self.assertIn("Hit@3", markdown)
@@ -90,9 +88,7 @@ class EvaluateTest(unittest.TestCase):
         self.assertIn("a.txt", markdown)
 
     def test_report_to_dict(self):
-        report = evaluate(
-            FakeEngine(), [EvalQuestion("q1", "a.txt", ["奖学金"])], k=5
-        )
+        report = evaluate(FakeEngine(), [EvalQuestion("q1", "a.txt", ["奖学金"])], k=5)
         payload = report_to_dict(report)
         self.assertEqual(payload["k"], 5)
         self.assertEqual(payload["total"], 1)
@@ -127,9 +123,7 @@ class EvaluateTest(unittest.TestCase):
                 {"question": "q1", "expected_source": "a.txt"},
                 {"question": "q1", "expected_source": "b.txt"},
             ]
-            path.write_text(
-                "\n".join(json.dumps(row) for row in rows), encoding="utf-8"
-            )
+            path.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_questions(path)
 

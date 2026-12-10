@@ -23,6 +23,12 @@ from campus_rag.query import ExpandedSearchEngine, describe_mode
 
 
 def main() -> int:
+    # Windows 控制台默认用 GBK，直接 print 中文会抛 UnicodeEncodeError
+    # （或在被管道捕获时吐乱码）。CLI 入口已经这样处理，脚本入口也要一致，
+    # 否则同一条命令 `python scripts/evaluate.py` 在 Linux 正常、在 Windows 乱码。
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="campus-rag 检索评测")
     parser.add_argument("--data", default=str(ROOT / "data"), help="文档目录")
     parser.add_argument(

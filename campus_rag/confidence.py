@@ -80,11 +80,50 @@ def _score_floor(corpus_size: int) -> float:
 # 疑问、语气、连接类虚词。它们几乎在任何语料里都能命中，用来判断
 # "问题是否落在语料范围内"只会抬高覆盖率、掩盖真正的未登录实义词。
 _STOP_BIGRAMS = frozenset(
-    """
-    怎么 么样 什么 哪些 哪个 哪里 多少 多久 是否 能否 可以 能够 需要 应该
-    如果 那么 这个 那个 这些 那些 我们 你们 他们 自己 以及 或者 但是 因为
-    所以 然后 而且 并且 关于 对于 按照 根据 通过 进行 请问 一下 时候 现在
-    """.split()
+    [
+        "怎么",
+        "么样",
+        "什么",
+        "哪些",
+        "哪个",
+        "哪里",
+        "多少",
+        "多久",
+        "是否",
+        "能否",
+        "可以",
+        "能够",
+        "需要",
+        "应该",
+        "如果",
+        "那么",
+        "这个",
+        "那个",
+        "这些",
+        "那些",
+        "我们",
+        "你们",
+        "他们",
+        "自己",
+        "以及",
+        "或者",
+        "但是",
+        "因为",
+        "所以",
+        "然后",
+        "而且",
+        "并且",
+        "关于",
+        "对于",
+        "按照",
+        "根据",
+        "通过",
+        "进行",
+        "请问",
+        "一下",
+        "时候",
+        "现在",
+    ]
 )
 
 
@@ -121,8 +160,7 @@ def _content_bigrams(query: str, idf: dict[str, float] | None = None) -> list[st
 
 # 以这些虚字开头/结尾的 bigram 基本都是跨词碎片
 _FRAGMENT_CHARS = frozenset(
-    "的了吗呢吧啊么和与及在有是被把让给就都还也又而且"
-    "我你他她它们这那个什怎哪多少能可要会想"
+    "的了吗呢吧啊么和与及在有是被把让给就都还也又而且我你他她它们这那个什怎哪多少能可要会想"
 )
 
 
@@ -142,7 +180,8 @@ def _looks_like_content_word(token: str) -> bool:
     return not (set(token) & _FRAGMENT_CHARS)
 
 
-def assess(    query: str,
+def assess(
+    query: str,
     bm25: BM25,
     scores: list[float],
 ) -> ConfidenceReport:
@@ -167,9 +206,7 @@ def assess(    query: str,
     # 覆盖率 = 命中实义词 / (命中实义词 + 高区分度的未登录词)。
     # 只把 IDF 意义上"够具体"的未登录词计入分母，跨词碎片（多数在语料里
     # 根本没出现过，也无从谈 IDF）不应被当成"没答上来的证据"。
-    content_unknown = [
-        token for token in unknown if _looks_like_content_word(token)
-    ]
+    content_unknown = [token for token in unknown if _looks_like_content_word(token)]
     total = len(known) + len(content_unknown)
     coverage = len(known) / total if total else 1.0
 

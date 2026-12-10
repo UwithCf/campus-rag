@@ -68,12 +68,8 @@ class FakeHybridEngine(FakeEngine):
 
 class ExpandedEngineTest(unittest.TestCase):
     def test_mode_is_composed_from_base_mode(self):
-        self.assertEqual(
-            ExpandedSearchEngine(FakeEngine()).mode, "bm25+expand"
-        )
-        self.assertEqual(
-            ExpandedSearchEngine(FakeHybridEngine()).mode, "hybrid+expand"
-        )
+        self.assertEqual(ExpandedSearchEngine(FakeEngine()).mode, "bm25+expand")
+        self.assertEqual(ExpandedSearchEngine(FakeHybridEngine()).mode, "hybrid+expand")
 
     def test_search_rewrites_query_and_passes_top_k(self):
         base = FakeEngine()
@@ -94,12 +90,8 @@ class ExpandedEngineTest(unittest.TestCase):
 class DescribeModeTest(unittest.TestCase):
     def test_labels(self):
         self.assertEqual(describe_mode("bm25"), ("BM25 检索", "得分"))
-        self.assertEqual(
-            describe_mode("bm25+expand"), ("BM25 检索 + 查询改写", "得分")
-        )
-        self.assertEqual(
-            describe_mode("hybrid"), ("BM25 + LSA 混合检索", "融合得分")
-        )
+        self.assertEqual(describe_mode("bm25+expand"), ("BM25 检索 + 查询改写", "得分"))
+        self.assertEqual(describe_mode("hybrid"), ("BM25 + LSA 混合检索", "融合得分"))
         self.assertEqual(
             describe_mode("hybrid+expand"),
             ("BM25 + LSA 混合检索 + 查询改写", "融合得分"),

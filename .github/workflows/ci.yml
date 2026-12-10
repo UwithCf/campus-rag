@@ -16,6 +16,14 @@ jobs:
         # 核心功能零依赖，但 PDF 相关代码要在 CI 里真跑到：不装 pypdf 的话
         # 三个 PDF 测试会被 skip，而 PDF 解析恰恰是最容易出问题的一块。
         run: python -m pip install --quiet "pypdf>=4.0"
+      - name: Install linter
+        # 钉住版本：ruff 的默认规则集随版本扩张，不锁版本的话
+        # 今天绿的仓库明天会突然一片红，而代码一个字都没改。
+        run: python -m pip install --quiet "ruff==0.17.6"
+      - name: Lint
+        run: |
+          python -m ruff check .
+          python -m ruff format --check .
       - name: Compile
         run: python -m compileall -q campus_rag scripts main.py
       - name: Run unit tests

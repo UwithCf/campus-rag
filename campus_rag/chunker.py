@@ -51,9 +51,7 @@ def split_sentences(text: str) -> list[str]:
 
 def _is_heading(paragraph: str) -> bool:
     """短且没有句末标点的段落，视为章节标题。"""
-    return len(paragraph) <= _HEADING_MAX_LEN and not paragraph.endswith(
-        tuple(_SENTENCE_END)
-    )
+    return len(paragraph) <= _HEADING_MAX_LEN and not paragraph.endswith(tuple(_SENTENCE_END))
 
 
 def _merge_headings(paragraphs: list[str]) -> list[str]:

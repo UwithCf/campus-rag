@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
@@ -88,9 +89,7 @@ def _json_bytes(payload: dict) -> bytes:
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 
-def _assess_query(
-    engine: SearchEngine, query: str, top_k: int
-) -> ConfidenceReport | None:
+def _assess_query(engine: SearchEngine, query: str, top_k: int) -> ConfidenceReport | None:
     """给检索结果附一个置信度判断；引擎不支持时返回 None。"""
     scorer = getattr(engine, "bm25_scores", None)
     index = getattr(engine, "bm25", None)
@@ -298,9 +297,7 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                 expanded = expand(question)
                 if expanded != question:
                     payload["expanded_query"] = expanded
-            resolved = getattr(
-                getattr(pipeline, "engine", None), "last_resolved", None
-            )
+            resolved = getattr(getattr(pipeline, "engine", None), "last_resolved", None)
             if resolved:
                 payload["resolved_query"] = resolved
             self._send_json(payload)
@@ -311,9 +308,7 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
     return CampusRAGHandler
 
 
-def cloud_host_port(
-    host: str | None = None, port: int | None = None
-) -> tuple[str, int]:
+def cloud_host_port(host: str | None = None, port: int | None = None) -> tuple[str, int]:
     """解析监听地址，兼容免费云平台（Render / Railway / Koyeb 等）。
 
     这些平台会注入 ``PORT`` 环境变量，并要求服务监听 ``0.0.0.0`` 才能从
@@ -356,17 +351,15 @@ def serve(
     # 云平台用 SIGTERM 优雅停机；把 close 交给 finally 统一处理
     stop = threading.Event()
 
-    def _on_signal(signum, frame):  # noqa: ANN001, ARG001
+    def _on_signal(signum, frame):
         stop.set()
 
     for signal_name in ("SIGTERM", "SIGINT"):
         signal_value = getattr(signal, signal_name, None)
         if signal_value is not None:
-            try:
+            # 非主线程或平台不支持时忽略，退回 KeyboardInterrupt
+            with contextlib.suppress(ValueError, OSError):
                 signal.signal(signal_value, _on_signal)
-            except (ValueError, OSError):
-                # 非主线程或平台不支持时忽略，退回 KeyboardInterrupt
-                pass
 
     print(f"校园知识库 Web 界面：http://{host}:{port}")
     print(f"已加载 {len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段")

@@ -7,9 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from campus_rag import llm as llm_module
 from campus_rag.bm25 import SearchResult
 from campus_rag.engine import SearchEngine
-from campus_rag import llm as llm_module
 from campus_rag.llm import LLMClient, LLMConfig, LLMError
 from campus_rag.rag import (
     RAGPipeline,
@@ -46,11 +46,7 @@ class MockLLMHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
-        content = (
-            ""
-            if type(self).empty_response
-            else "根据资料，奖学金需要成绩优良 [1]。"
-        )
+        content = "" if type(self).empty_response else "根据资料，奖学金需要成绩优良 [1]。"
         body = json.dumps(
             {"choices": [{"message": {"content": content}}]},
             ensure_ascii=False,

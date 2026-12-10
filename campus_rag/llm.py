@@ -42,7 +42,7 @@ class LLMConfig:
             raise ValueError("retry_max_delay 不能小于 0")
 
     @classmethod
-    def from_env(cls) -> "LLMConfig | None":
+    def from_env(cls) -> LLMConfig | None:
         """从环境变量读取配置；缺任意一项则返回 None。"""
         api_key = os.environ.get("CAMPUS_RAG_API_KEY", "").strip()
         base_url = os.environ.get("CAMPUS_RAG_BASE_URL", "").strip()
@@ -126,9 +126,7 @@ class LLMClient:
         )
 
         try:
-            with urllib.request.urlopen(
-                request, timeout=self.config.timeout
-            ) as response:
+            with urllib.request.urlopen(request, timeout=self.config.timeout) as response:
                 body = response.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
@@ -139,9 +137,7 @@ class LLMClient:
             raise error from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             reason = getattr(exc, "reason", exc)
-            raise _RetryableError(
-                LLMError(f"无法连接大模型接口：{reason}")
-            ) from exc
+            raise _RetryableError(LLMError(f"无法连接大模型接口：{reason}")) from exc
 
         try:
             data = json.loads(body)

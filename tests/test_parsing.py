@@ -1,3 +1,4 @@
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -14,7 +15,6 @@ from campus_rag.document import (
     pdf_available,
     skipped_documents,
 )
-import sys
 
 
 class ChunkerTest(unittest.TestCase):
@@ -69,11 +69,7 @@ class PDFTest(unittest.TestCase):
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-            b"<< /Length "
-            + str(len(stream)).encode()
-            + b" >>\nstream\n"
-            + stream
-            + b"\nendstream",
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ]
         out = bytearray(b"%PDF-1.4\n")
@@ -87,8 +83,7 @@ class PDFTest(unittest.TestCase):
         for offset in offsets:
             out += f"{offset:010d} 00000 n \n".encode()
         out += (
-            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
-            f"startxref\n{xref}\n%%EOF\n"
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
         ).encode()
 
         path = self.root / name
@@ -109,9 +104,11 @@ class PDFTest(unittest.TestCase):
         """没装 pypdf 时必须给出可操作的提示，而不是 ImportError。"""
         path = self.root / "x.pdf"
         path.write_bytes(b"%PDF-1.4\n")
-        with mock.patch.dict(sys.modules, {"pypdf": None}):
-            with self.assertRaises(PDFUnavailableError) as context:
-                _read_pdf(path)
+        with (
+            mock.patch.dict(sys.modules, {"pypdf": None}),
+            self.assertRaises(PDFUnavailableError) as context,
+        ):
+            _read_pdf(path)
         self.assertIn("pip install pypdf", str(context.exception))
 
     @unittest.skipUnless(pdf_available(), "未安装 pypdf")

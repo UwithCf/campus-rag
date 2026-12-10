@@ -44,9 +44,9 @@ def _normalize(vector: dict[str, float]) -> dict[str, float]:
 def _orthogonalize(vector: list[float], basis: list[list[float]]) -> list[float]:
     """Gram-Schmidt：去掉已经求出的语义方向，避免重复收敛。"""
     for previous in basis:
-        dot = sum(a * b for a, b in zip(vector, previous))
+        dot = sum(a * b for a, b in zip(vector, previous, strict=True))
         if dot:
-            vector = [a - dot * b for a, b in zip(vector, previous)]
+            vector = [a - dot * b for a, b in zip(vector, previous, strict=True)]
     return vector
 
 
@@ -90,7 +90,7 @@ class LSAIndex:
         config = self.config
         digest.update(
             f"|{config.dimensions}|{config.iterations}|{config.seed}"
-            f"|{config.max_features}|{config.min_df}|{__version__}".encode("utf-8")
+            f"|{config.max_features}|{config.min_df}|{__version__}".encode()
         )
         return digest.hexdigest()[:32]
 
@@ -108,9 +108,7 @@ class LSAIndex:
             self.position = {term: int(i) for term, i in data["position"].items()}
             self.idf = {term: float(v) for term, v in data["idf"].items()}
             self.basis = [[float(x) for x in row] for row in data["basis"]]
-            self.embeddings = [
-                [float(x) for x in row] for row in data["embeddings"]
-            ]
+            self.embeddings = [[float(x) for x in row] for row in data["embeddings"]]
             self.embedding_norms = [float(x) for x in data["embedding_norms"]]
         except (KeyError, TypeError, ValueError):
             return False
@@ -135,9 +133,7 @@ class LSAIndex:
             cache_dir.mkdir(parents=True, exist_ok=True)
             # 先写临时文件再替换，避免并发读到写了一半的 JSON
             temporary = path.with_suffix(".json.tmp")
-            temporary.write_text(
-                json.dumps(payload, ensure_ascii=False), encoding="utf-8"
-            )
+            temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             temporary.replace(path)
         except OSError:
             pass
@@ -155,21 +151,14 @@ class LSAIndex:
         # 落在哪一维。Counter 的迭代顺序受 PYTHONHASHSEED 影响，直接用会让
         # 同一个 seed 在不同进程里训练出不同的语义空间，检索排序不可复现。
         terms = sorted(
-            (
-                term
-                for term, freq in doc_freq.items()
-                if freq >= self.config.min_df
-            ),
+            (term for term, freq in doc_freq.items() if freq >= self.config.min_df),
             key=lambda term: (-doc_freq[term], term),
         )
         if len(terms) > self.config.max_features:
             terms = terms[: self.config.max_features]
 
         total_docs = len(tokenized)
-        self.idf = {
-            term: math.log((1 + total_docs) / (1 + doc_freq[term])) + 1.0
-            for term in terms
-        }
+        self.idf = {term: math.log((1 + total_docs) / (1 + doc_freq[term])) + 1.0 for term in terms}
         self.position = {term: index for index, term in enumerate(terms)}
 
         documents: list[dict[str, float]] = []
@@ -210,15 +199,12 @@ class LSAIndex:
             for _ in range(self.config.iterations):
                 # u = A v
                 projected = [
-                    sum(
-                        weight * vector[self.position[term]]
-                        for term, weight in document.items()
-                    )
+                    sum(weight * vector[self.position[term]] for term, weight in document.items())
                     for document in documents
                 ]
                 # w = A^T u
                 updated = [0.0] * size
-                for document, value in zip(documents, projected):
+                for document, value in zip(documents, projected, strict=True):
                     if not value:
                         continue
                     for term, weight in document.items():
@@ -231,10 +217,7 @@ class LSAIndex:
                 vector = [value / norm for value in updated]
 
             projected = [
-                sum(
-                    weight * vector[self.position[term]]
-                    for term, weight in document.items()
-                )
+                sum(weight * vector[self.position[term]] for term, weight in document.items())
                 for document in documents
             ]
             if _norm(projected) < _EPSILON:
@@ -286,15 +269,13 @@ class LSAIndex:
             return [0.0] * len(self.texts)
 
         results: list[float] = []
-        for embedding, embedding_norm in zip(
-            self.embeddings, self.embedding_norms
-        ):
+        for embedding, embedding_norm in zip(self.embeddings, self.embedding_norms, strict=True):
             if not embedding or embedding_norm < _EPSILON:
                 results.append(0.0)
                 continue
-            similarity = sum(
-                a * b for a, b in zip(query_vector, embedding)
-            ) / (query_norm * embedding_norm)
+            similarity = sum(a * b for a, b in zip(query_vector, embedding, strict=True)) / (
+                query_norm * embedding_norm
+            )
             results.append(similarity)
         return results
 
@@ -303,10 +284,6 @@ class LSAIndex:
         if top_k <= 0:
             return []
         scores = self.scores(query)
-        ranked = [
-            (index, score)
-            for index, score in enumerate(scores)
-            if score > 0
-        ]
+        ranked = [(index, score) for index, score in enumerate(scores) if score > 0]
         ranked.sort(key=lambda item: (-item[1], item[0]))
         return ranked[:top_k]

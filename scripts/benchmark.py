@@ -57,6 +57,11 @@ def format_ms(value: float) -> str:
 
 
 def main() -> int:
+    # 同 evaluate.py：Windows 控制台默认 GBK，脚本入口也要显式转 UTF-8，
+    # 否则被管道捕获时中文全是乱码。
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="campus-rag 检索性能基准")
     parser.add_argument("--data", default=str(ROOT / "data"), help="文档目录")
     parser.add_argument(
@@ -95,16 +100,15 @@ def main() -> int:
         ("BM25 + LSA + 查询改写", lambda query: expanded.search(query, top_k=5)),
     ]
 
-    results = [
-        (label, measure(call, questions, repeats, warmup))
-        for label, call in engines
-    ]
+    results = [(label, measure(call, questions, repeats, warmup)) for label, call in engines]
 
     lines = [
         "# 检索性能基准",
         "",
-        f"- 机器：{platform.platform()} / Python {platform.python_version()} / "
-        f"{platform.machine()} / {platform.processor() or 'CPU'}",
+        (
+            f"- 机器：{platform.platform()} / Python {platform.python_version()} / "
+            f"{platform.machine()} / {platform.processor() or 'CPU'}"
+        ),
         f"- 知识库：{len(base.documents)} 篇文档 / {len(base.chunks)} 个片段",
         f"- 查询：{repeats} 次（循环使用 {len(questions)} 道评测题，预热 {warmup} 次）",
         "",
@@ -133,9 +137,11 @@ def main() -> int:
     lines.extend(
         [
             "",
-            "> 延迟包含完整查询路径（分词、打分、排序）；LSA 一列只测语义分支，"
-            "用于观察混合检索两路的开销。数据规模只有几十个片段，"
-            "绝对值受机器和预热影响，适合做同一台机器上的横向对比。",
+            (
+                "> 延迟包含完整查询路径（分词、打分、排序）；LSA 一列只测语义分支，"
+                "用于观察混合检索两路的开销。数据规模只有几十个片段，"
+                "绝对值受机器和预热影响，适合做同一台机器上的横向对比。"
+            ),
             "",
         ]
     )

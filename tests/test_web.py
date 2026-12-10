@@ -158,9 +158,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(payload["max_question_chars"], MAX_QUESTION_CHARS)
 
     def test_search(self):
-        status, body = http_request(
-            self.port, "/api/search?q=%E5%A5%96%E5%AD%A6%E9%87%91&k=1"
-        )
+        status, body = http_request(self.port, "/api/search?q=%E5%A5%96%E5%AD%A6%E9%87%91&k=1")
         self.assertEqual(status, 200)
         payload = json.loads(body)
         self.assertEqual(len(payload["results"]), 1)
@@ -174,9 +172,7 @@ class WebTest(unittest.TestCase):
         self.assertIn("error", json.loads(body))
 
     def test_search_rejects_overlong_query(self):
-        status, body = http_request(
-            self.port, "/api/search?q=" + "a" * (MAX_QUESTION_CHARS + 1)
-        )
+        status, body = http_request(self.port, "/api/search?q=" + "a" * (MAX_QUESTION_CHARS + 1))
         self.assertEqual(status, 400)
         self.assertIn("问题过长", json.loads(body)["error"])
 
@@ -245,6 +241,7 @@ class WebTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("问题过长", json.loads(body)["error"])
 
+
 class CloudConfigTest(unittest.TestCase):
     """云平台适配：必须能读 PORT 环境变量并监听 0.0.0.0。
 
@@ -273,9 +270,7 @@ class CloudConfigTest(unittest.TestCase):
 
     def test_explicit_args_win(self):
         os.environ["PORT"] = "10000"
-        self.assertEqual(
-            cloud_host_port("127.0.0.1", 9000), ("127.0.0.1", 9000)
-        )
+        self.assertEqual(cloud_host_port("127.0.0.1", 9000), ("127.0.0.1", 9000))
 
     def test_invalid_port_raises_clear_error(self):
         os.environ["PORT"] = "not-a-port"

@@ -11,7 +11,7 @@ BM25 依赖字面匹配，LSA 只能补上一部分共现关系。学生提问�
 
 from __future__ import annotations
 
-from .bm25 import SearchResult, tokenize
+from .bm25 import SearchResult
 from .engine import SearchEngine
 
 DEFAULT_SYNONYMS: dict[str, tuple[str, ...]] = {
@@ -177,7 +177,7 @@ def is_referential(question: str) -> bool:
     text = question.strip()
     if not text:
         return False
-    if text.endswith("呢") or text.endswith("呢？") or text.endswith("呢?"):
+    if text.endswith(("呢", "呢？", "呢?")):
         return True
     if any(marker in text for marker in REFERENTIAL_MARKERS):
         return True

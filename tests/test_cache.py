@@ -129,9 +129,7 @@ class CacheInvalidationTest(unittest.TestCase):
             payload = json.loads(path.read_text(encoding="utf-8"))
             self.assertGreater(len(payload["embeddings"]), 1)
             payload["embeddings"] = payload["embeddings"][:1]
-            path.write_text(
-                json.dumps(payload, ensure_ascii=False), encoding="utf-8"
-            )
+            path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
         engine = self.build()
         self.assertFalse(engine.lsa.from_cache)
 

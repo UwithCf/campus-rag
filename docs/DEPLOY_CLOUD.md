@@ -165,9 +165,18 @@ curl.exe "$u/" -o page.html     # 首页约 27KB
 3. **Variables** 里加 `CAMPUS_RAG_*`（同方案 B）
 4. **Settings → Networking → Generate Domain** 拿公网地址
 
-免费档限制：1 个项目、3 个服务、构建超时 10 分钟、日志保留 3 天、
-**自定义域名只有试用期有**（`xxx.up.railway.app` 这种平台域名是长期可用的）。
-额度用完服务会停。
+Free 档实际给的东西（官方 Free plan 文档，2026-12 取材）：
+
+- 每个 workspace 每月 **$5 额度**，不滚存；额度用完服务停到下个计费周期，
+  数据不删
+- **1 个项目 / 3 个服务**，每服务 1 vCPU、0.5 GB RAM、1 GB 临时盘、
+  0.5 GB volume
+- 每个服务一个 `*.up.railway.app` 域名，**这个域名长期有效**（变的是
+  「自定义域名」——容器服务在 Free 档不给自定义域名，试用期才给）
+- **服务会休眠**：5~10 分钟没有出站流量就睡，下次请求自动唤醒，睡觉不计
+  CPU/内存费。所以演示前先自己访问一次预热
+- $5 大致相当于「500 MB 内存常驻一个月」或「0.25 vCPU 常驻一个月」或
+  「100 GB 出网流量」三选一，实际是三者一起扣
 
 ### 仓库里为 Railway 准备的文件（别删）
 
@@ -202,11 +211,16 @@ Railway 的构建器叫 **Railpack**，它默认的 Python 构建只把 6 个依
 
 ### 这个方案的可信度
 
-`railpack.json` 的结构是照着 **railpack v0.46.1 的源码与官方 JSON Schema**
-（`railpack schema` 导出）逐字段核对后写的，不是凭印象填的；但**没有真正在
-Railway 上跑过一次构建**（本机没有 docker 和 GitHub 大文件下载一直超时，
-本地 `railpack plan` 卡在下载 mise 那一步）。所以：配置有据可依，
-实际能否一次构建成功，以你第一次部署的构建日志为准。
+`railpack.json` 里用的两个语法——`{"local": true, "include": [...]}` 局部层、
+`"..."` 数组追加——都在 <https://railpack.com/config/file> 的官方文档里，
+结构另外用 `railpack v0.46.1` 导出的 JSON Schema 逐字段核对过；`railway.json`
+的字段则是拿 <https://railway.com/railway.schema.json> 校验过的。
+
+但**没有真正在 Railway 上跑过一次构建**：本机没有 docker，`railpack plan`
+要先下载 mise（95 MB）而这里 GitHub 大文件传输一直中断。所以配置有据可依，
+实际能否一次构建成功，**以你第一次部署的构建日志为准**。若构建失败，
+第一眼看日志里 `pip install -r requirements-cloud.txt` 那一行是不是
+`No such file or directory`——如果是，说明 `inputs` 那段没被识别。
 
 ---
 

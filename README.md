@@ -443,9 +443,13 @@ python main.py --web --hybrid
 
 | 平台 | 免费额度 | 说明 |
 |---|---|---|
-| Render | 750 小时/月 | 15 分钟无访问休眠，冷启动约 30~60 秒 |
+| Render | 750 小时/月 | 15 分钟无访问休眠，冷启动约 30~60 秒；**建服务前必须先绑卡**（免费实例也一样，$1 临时授权不扣款） |
 | Railway | 按小时配额 | 部署最快，额度用完会停 |
 | Koyeb | 一个免费实例 | 自动给 `*.koyeb.app` 域名 |
+
+不想绑卡时可以用 Cloudflare 快速隧道临时演示（`cloudflared tunnel --url
+http://127.0.0.1:8000`，得到 `https://xxx.trycloudflare.com`）——浏览器直接能开、
+无警告页，但地址随进程重启而变，只适合当面演示，不能写进简历。
 
 完整步骤（含自检命令）见 [docs/DEPLOY_CLOUD.md](docs/DEPLOY_CLOUD.md)。
 

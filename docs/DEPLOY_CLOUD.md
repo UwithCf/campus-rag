@@ -18,9 +18,15 @@ Render / Railway 拉代码需要公网可达的 Git 仓库。
 
 ---
 
-## 方案 A：Render（推荐，有免费额度 + 自动 HTTPS）
+## 方案 A：Render（免费额度 + 自动 HTTPS）
 
-1. 打开 <https://render.com>，用 GitHub 账号注册（免费，不绑卡）
+1. 打开 <https://render.com>，用 GitHub 账号注册
+
+   > **注意（2026-12 实测）**：注册本身不用卡，但**建第一个 Web Service 时
+   > 必须先在 Billing → Payment Method 添加一张银行卡**，否则创建接口直接
+   > 返回 `402 Payment information is required`。免费实例同样要过这道卡墙。
+   > 绑卡时会做 **$1 临时授权**（只验证卡，不扣款），Hobby 套餐免费实例
+   > 750 小时/月不产生费用。不想绑卡就走方案 B / C。
 2. **New → Web Service**
 3. 填仓库地址：`https://gitee.com/shi-yuanxiang/campus-rag`
 4. 按下面填：

@@ -27,6 +27,27 @@ Render / Railway 拉代码需要公网可达的 Git 仓库。
    > 返回 `402 Payment information is required`。免费实例同样要过这道卡墙。
    > 绑卡时会做 **$1 临时授权**（只验证卡，不扣款），Hobby 套餐免费实例
    > 750 小时/月不产生费用。不想绑卡就走方案 B / C。
+
+   **绑卡具体在哪点**：登录后打开 <https://dashboard.render.com/billing>，
+   页面中间找到 **Payment Method** 卡片（当前显示 `No card on file.`），
+   点卡片右侧的 **`+ Add Card`**：
+
+   ![Render Billing 页的 Add Card 按钮](images/render-add-card.png)
+
+   弹出的 **Add Card** 窗口只有四个字段：
+
+   | 字段 | 说明 |
+   |---|---|
+   | Full name | 持卡人姓名，一般已预填 |
+   | Country or region | 选卡片所属国家/地区（默认 United States） |
+   | Address | 账单地址，填卡的开户地址即可 |
+   | Card number / MM/YY / CVC | 卡号、有效期、安全码（Stripe 托管，Render 不存卡号） |
+
+   窗口底部小字是 `To verify your card, Render will perform a temporary
+   authorization for $1 USD. You won't be charged.`——确认无误后点黑色
+   **Add Card** 按钮提交。银行侧可能推一条 $1 的消费短信，那是授权不是扣款，
+   通常几小时内自动撤销。
+
 2. **New → Web Service**
 3. 填仓库地址：`https://gitee.com/shi-yuanxiang/campus-rag`
 4. 按下面填：

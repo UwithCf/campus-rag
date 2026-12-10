@@ -12,6 +12,19 @@
   同时加 `-T`（ssh 非交互，不再刷屏二维码）与 `ExitOnForwardFailure=yes`
   （转发失败立即报错而不是静默挂着）。
 
+### 新增
+
+- **Railway 免绑卡部署配置**：新增 `railpack.json`、`railway.json`、
+  `.python-version`（`3.12`），给「只有储蓄卡」的场景补上一条能拿到**固定域名**
+  的路——SSH 隧道虽然实测跑通，但地址每次重启都变，写不进简历。
+  `railpack.json` 的存在理由：Railway 的构建器 Railpack 默认只把
+  `requirements.txt`/`pyproject.toml`/`Pipfile`/`poetry.lock`/`uv.lock`/`pdm.lock`
+  这 6 个依赖清单拷进安装层，而本项目的云端依赖在非标准的
+  `requirements-cloud.txt` 里，不显式声明 `{"local": true, "include": [...]}`
+  就会在构建时找不到文件。配置结构照 railpack v0.46.1 源码与 `railpack schema`
+  导出的 JSON Schema 逐字段核对，但**未在 Railway 实测过**——真实构建结果以
+  首次部署日志为准，文档里如实标了这个边界。
+
 ### 文档
 
 - **`docs/DEPLOY_CLOUD.md` 按实测重写**：用一张表先给结论，再逐方案展开。

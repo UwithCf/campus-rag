@@ -214,6 +214,9 @@ campus-rag/
 ├── requirements.txt   # 空（核心零依赖）
 ├── requirements-cloud.txt  # 云端额外装 pypdf
 ├── render.yaml        # Render 部署配置
+├── railway.json       # Railway 部署配置（构建器/启动/健康检查）
+├── railpack.json      # Railway 构建器的依赖文件声明（见部署文档）
+├── .python-version    # 云端 Python 版本（3.12）
 ├── Procfile           # Railway / Koyeb 启动声明
 └── LICENSE
 ```
@@ -457,7 +460,8 @@ powershell -ExecutionPolicy Bypass -File start-public.ps1
 ### 托管云平台
 
 项目已做云平台适配——平台注入 `PORT` 时自动监听 `0.0.0.0`、处理 SIGTERM、
-带 `/api/health` 健康检查。仓库里已有 `render.yaml` 和 `Procfile`，**不用改代码**：
+带 `/api/health` 健康检查。仓库里已有 `render.yaml`、`railway.json`、
+`railpack.json` 和 `Procfile`，**不用改代码**：
 
 | 平台 | 要绑卡 | 免费额度 | 说明 |
 |---|---|---|---|
@@ -466,9 +470,10 @@ powershell -ExecutionPolicy Bypass -File start-public.ps1
 | Koyeb | **要** | 一个免费实例 | 自动给 `*.koyeb.app` |
 | Zeabur | — | **无托管运行** | 免费档共享集群已淘汰，只剩「管理自有服务器」 |
 
-实测结论：**只有储蓄卡时，SSH 隧道（上面那个）是唯一跑通的路**。Render 和
-Koyeb 的卡墙只有信用卡能过；cloudflared 快速隧道在本机 DNS 不解析、返回 530，
-也不可用。
+实测结论：**只有储蓄卡时，现在有两条路**——SSH 隧道（上面那个，实测跑通、
+地址随会话变）和 Railway（免绑卡、给固定域名，配置已按构建器源码备好但
+没实测过）。Render 和 Koyeb 的卡墙只有信用卡能过；cloudflared 快速隧道
+在本机 DNS 不解析、返回 530，也不可用。
 
 完整步骤（含各方案实测记录与自检命令）见 [docs/DEPLOY_CLOUD.md](docs/DEPLOY_CLOUD.md)。
 

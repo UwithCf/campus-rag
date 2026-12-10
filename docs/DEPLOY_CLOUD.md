@@ -8,7 +8,7 @@
 |---|---|---|---|
 | **A. SSH 隧道（localhost.run）** | 不要 | 电脑开着就在 | ✅ **已跑通，推荐** |
 | B. Render 免费实例 | **要** | 会休眠 | ⚠️ 卡墙，只有储蓄卡过不去 |
-| C. Railway 免费档 | 不要（官方写明） | 有免费额度 | 未实测 |
+| C. Railway 免费档 | 不要（官方写明） | 有免费额度，域名固定 | 配置已备好，未实测 |
 | D. Koyeb 免费实例 | **要** | — | 卡墙 |
 | E. Zeabur 免费档 | — | **不含托管运行** | 免费档已淘汰托管集群 |
 | F. cloudflared 快速隧道 | 不要 | 电脑开着就在 | ❌ 本机 DNS 不解析，530 |
@@ -147,11 +147,14 @@ curl.exe "$u/" -o page.html     # 首页约 27KB
 
 ---
 
-## 方案 C：Railway（免绑卡，未实测）
+## 方案 C：Railway（免绑卡）
 
 官方 pricing 页（2026-12 取材）Free 档写明 **`No credit card required`**，
 含 `$5 of monthly usage credits`、`services wake on request`，
 单服务上限 `1 vCPU / 0.5 GB RAM`、`0.5 GB volume`。
+
+这是目前**唯一官方写明免绑卡、又能给你一个长期固定域名**的平台，
+也是「只有储蓄卡」时最现实的长期在线方案。
 
 1. <https://railway.app> 注册（GitHub 账号）
 2. **New Project → Deploy from GitHub repo**
@@ -159,16 +162,51 @@ curl.exe "$u/" -o page.html     # 首页约 27KB
    > 注意：Railway 只能连 **GitHub**，不能直接填 Gitee 地址。
    > 本仓库已经镜像到 <https://github.com/UwithCf/campus-rag>，用 GitHub 那个。
 
-3. Railway 会自动识别仓库里的 `Procfile` 和 `requirements-cloud.txt`
-4. **Variables** 里加 `CAMPUS_RAG_*`（同方案 B）
-5. **Settings → Networking → Generate Domain** 拿公网地址
+3. **Variables** 里加 `CAMPUS_RAG_*`（同方案 B）
+4. **Settings → Networking → Generate Domain** 拿公网地址
 
 免费档限制：1 个项目、3 个服务、构建超时 10 分钟、日志保留 3 天、
-**自定义域名只有试用期有**。额度用完服务会停。
+**自定义域名只有试用期有**（`xxx.up.railway.app` 这种平台域名是长期可用的）。
+额度用完服务会停。
 
-> 本项目没在 Railway 上实测过（本机没有 node/npm，装不了 Railway CLI；
-> 网页路径需要注册账号）。列在这里是因为它是**唯一官方写明免绑卡又有
-> 托管运行**的平台。如果你只有储蓄卡又想长期在线，值得试。
+### 仓库里为 Railway 准备的文件（别删）
+
+Railway 的构建器叫 **Railpack**，它默认的 Python 构建只把 6 个依赖清单文件
+拷进安装层：`requirements.txt`、`pyproject.toml`、`Pipfile`、`poetry.lock`、
+`uv.lock`、`pdm.lock`。本项目为了「本地零依赖」，真正的云端依赖放在
+`requirements-cloud.txt` 这个**非标准文件名**里，它不在上面那份白名单中——
+不额外声明的话，构建时那个文件根本不在上下文里，`pip install -r` 会直接
+报「文件不存在」。
+
+所以仓库根目录放了 `railpack.json`，显式把该文件加进 install 步骤的输入：
+
+```json
+{
+  "$schema": "https://schema.railpack.com",
+  "steps": {
+    "install": {
+      "inputs": ["...", { "local": true, "include": ["requirements-cloud.txt"] }],
+      "commands": ["...", "pip install -r requirements-cloud.txt"]
+    }
+  }
+}
+```
+
+两处 `"..."` 是「保留 Railpack 自动生成的默认项」，自定义项追加在后面。
+同时仓库里还有：
+
+- `railway.json` — 构建器选 `RAILPACK`、启动命令 `python main.py --web --hybrid`、
+  健康检查 `/api/health`、失败重启策略
+- `.python-version` — 内容 `3.12`，Railpack 通过 mise 读它选 Python 版本
+- `Procfile` — 给不读 `railway.json` 的平台（如 Render）看的同一份启动命令
+
+### 这个方案的可信度
+
+`railpack.json` 的结构是照着 **railpack v0.46.1 的源码与官方 JSON Schema**
+（`railpack schema` 导出）逐字段核对后写的，不是凭印象填的；但**没有真正在
+Railway 上跑过一次构建**（本机没有 docker 和 GitHub 大文件下载一直超时，
+本地 `railpack plan` 卡在下载 mise 那一步）。所以：配置有据可依，
+实际能否一次构建成功，以你第一次部署的构建日志为准。
 
 ---
 

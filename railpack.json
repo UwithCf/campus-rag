@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "steps": {
+    "install": {
+      "inputs": [
+        "...",
+        {
+          "local": true,
+          "include": ["requirements-cloud.txt"]
+        }
+      ],
+      "commands": ["...", "pip install -r requirements-cloud.txt"]
+    }
+  }
+}

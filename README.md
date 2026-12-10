@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-success)
-![Tests](https://img.shields.io/badge/tests-99%20passed-success)
+![Tests](https://img.shields.io/badge/tests-179%20passed-success)
 ![Recall](https://img.shields.io/badge/Recall%405-100%25-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 

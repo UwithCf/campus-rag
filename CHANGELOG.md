@@ -4,6 +4,30 @@
 
 ### 修复
 
+- **`start-public.ps1` 起的隧道公网访问报 502 `no tunnel`**：脚本里写的是
+  `-R 80:localhost:8000`。Windows 上 `localhost` 会优先解析到 IPv6 的 `::1`，
+  而 Python 的 `HTTPServer` 默认只监听 IPv4 的 `127.0.0.1`，SSH 转发连不上
+  后端，localhost.run 侧就返回 `502 no tunnel`。改成 `-R 80:127.0.0.1:8000`
+  强制走 IPv4 后公网访问正常（实测 `/api/health`、`/api/search`、首页全部 200）。
+  同时加 `-T`（ssh 非交互，不再刷屏二维码）与 `ExitOnForwardFailure=yes`
+  （转发失败立即报错而不是静默挂着）。
+
+### 文档
+
+- **`docs/DEPLOY_CLOUD.md` 按实测重写**：用一张表先给结论，再逐方案展开。
+  SSH 隧道（localhost.run）升为推荐方案——零注册、零绑卡、Windows 自带 ssh、
+  实测已跑通；同时写明它的边界（地址每次重启都变、电脑必须开着、免费档共享
+  带宽致响应变慢约十几秒、无鉴权）。Render / Koyeb 标注**需绑卡**（只有储蓄卡
+  过不去卡墙）；Railway 标注官方 pricing 页写明 `No credit card required` 但
+  本项目未实测；Zeabur 免费档的共享集群已标为「已淘汰」，不再含托管运行；
+  cloudflared 快速隧道在本机 DNS 不解析、强行解析后返回 530，判定不可用。
+- README 部署段同步改写为「SSH 隧道 + 托管云平台对照表」，并补上
+  `/api/ask` 在未配置 `CAMPUS_RAG_API_KEY` 时返回 503 是设计如此的说明，
+  免得把正常的检索模式误判成部署失败。
+- Roadmap 的「线上部署」改为「固定公网域名」，如实说明当前拿到的是会变的临时地址。
+
+### 修复（评测）
+
 - **`evaluate.py` 裸跑会覆盖存档的评测报告**：`--report` 原来默认就是
   `eval/report.md`，于是任何一次 `python scripts/evaluate.py` 都会把仓库里
   存档的 BM25 基线悄悄覆盖成当次模式的结果——换成 `--hybrid` 再跑一次，

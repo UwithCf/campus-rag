@@ -1,14 +1,28 @@
-# 免费云平台部署配置（Render / Railway / Koyeb 通用）
+# Render Blueprint 配置（Render 官方规范：根级 `services:` 列表）
 #
 # 部署步骤见 docs/DEPLOY_CLOUD.md。
-
-runtime: python
-
-build:
-  # 核心功能零依赖；PDF 支持需要 pypdf
-  buildCommand: pip install -r requirements-cloud.txt
-
-run:
-  # 平台会注入 PORT，代码会自动监听 0.0.0.0
-  startCommand: python main.py --web --hybrid
-  healthCheckPath: /api/health
+#
+# 注意：这个文件曾写成 Koyeb 的 `runtime:` + `build:` + `run:` 结构，
+# 那不是 Render 的 Blueprint 语法，Render 会直接判定 YAML 无效。
+# Render 要求 `services` 是根级数组，每个服务带 type / runtime /
+# buildCommand / startCommand 四个必填字段。
+services:
+  - type: web
+    name: campus-rag
+    runtime: python
+    plan: free
+    # 核心功能零依赖；PDF 支持需要 pypdf，读真实学校手册才用得上
+    buildCommand: pip install -r requirements-cloud.txt
+    # Render 会注入 PORT，代码在检测到 PORT 时自动监听 0.0.0.0
+    startCommand: python main.py --web --hybrid
+    healthCheckPath: /api/health
+    # 可选：启用 AI 回答时才需要，密钥只填在平台环境变量里
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.6
+      - key: CAMPUS_RAG_BASE_URL
+        sync: false
+      - key: CAMPUS_RAG_API_KEY
+        sync: false
+      - key: CAMPUS_RAG_MODEL
+        sync: false

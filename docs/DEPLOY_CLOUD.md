@@ -2,23 +2,90 @@
 
 目标：拿到一个能公网访问的 HTTPS 地址，写进简历/作品集。
 
-不需要买服务器，不需要备案。三个平台都免费，选一个即可。项目已经做了
-云平台适配（读 `PORT` 环境变量、监听 `0.0.0.0`、处理 SIGTERM），
+不需要买服务器，不需要备案。下面几条路都试过，结论先说：
+
+| 方案 | 要绑卡吗 | 能长期在线吗 | 实测结果 |
+|---|---|---|---|
+| **A. SSH 隧道（localhost.run）** | 不要 | 电脑开着就在 | ✅ **已跑通，推荐** |
+| B. Render 免费实例 | **要** | 会休眠 | ⚠️ 卡墙，只有储蓄卡过不去 |
+| C. Railway 免费档 | 不要（官方写明） | 有免费额度 | 未实测 |
+| D. Koyeb 免费实例 | **要** | — | 卡墙 |
+| E. Zeabur 免费档 | — | **不含托管运行** | 免费档已淘汰托管集群 |
+| F. cloudflared 快速隧道 | 不要 | 电脑开着就在 | ❌ 本机 DNS 不解析，530 |
+
+如果你只有储蓄卡，直接看 **方案 A**，那是唯一实测能通的。
+
+项目已经做了云平台适配（读 `PORT` 环境变量、监听 `0.0.0.0`、处理 SIGTERM），
 **不需要改任何代码**。
 
 ---
 
-## 前置：推一份到能连的仓库
+## 方案 A：SSH 隧道（推荐，零注册零绑卡）
 
-Render / Railway 拉代码需要公网可达的 Git 仓库。
+原理：用 Windows 自带的 `ssh` 把本机 8000 端口反向转发到 `localhost.run`，
+对方给你一个 `https://xxxx.app.lhr.life` 地址，自带 TLS。不用装任何东西，
+不用注册，不用绑卡。
 
-- **已推 Gitee**：`https://gitee.com/shi-yuanxiang/campus-rag`
-  — Render 支持填公开仓库 URL，Gitee 公开仓库通常可用。
-- 如果平台拉取失败，把仓库镜像到 GitHub 再用 GitHub 地址。
+### 一条命令启动
+
+在 `campus-rag` 目录下：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File start-public.ps1
+```
+
+脚本会先确保本地 8000 端口有服务，再开隧道。看到这样一行就是成功了：
+
+```
+https://db5b264ec4c3e1.app.lhr.life tunneled with tls termination
+```
+
+这个地址可以直接发给别人，手机上也能打开。
+
+### 不想用脚本，手动两步
+
+```powershell
+# 第一步：起本地服务（新窗口，保持开着）
+python main.py --web --hybrid
+
+# 第二步：开隧道（另一个窗口，保持开着）
+ssh -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL `
+    -o ServerAliveInterval=15 -o ExitOnForwardFailure=yes `
+    -R 80:127.0.0.1:8000 nokey@localhost.run
+```
+
+> **必须写 `127.0.0.1`，不能写 `localhost`。**
+> 这是实测踩到的坑：Windows 上 `localhost` 会优先解析成 IPv6 的 `::1`，
+> 而 Python 的 `HTTPServer` 只监听 IPv4，SSH 转发连不上后端，
+> 公网访问就报 `502 no tunnel`。写成 `127.0.0.1` 强制走 IPv4 就正常了。
+
+### 这个方案的边界，别在面试时被问懵
+
+- **地址会变**：每次重启隧道都是一个新域名，没有固定地址。
+- **电脑必须开着**：关窗口 / 关机 / 断网，地址立刻失效。
+- **免费档限速**：官方文档写明所有免费隧道共享带宽池，访问慢是正常的。
+  实测一次检索请求约 17 秒（本地是亚秒级），慢在隧道不在服务。
+- **没有鉴权**：拿到地址的人都能访问，演示完记得关掉窗口。
+
+想要固定域名 + 独立带宽，得买 custom domain 套餐。免费档做不到。
+
+### 验证它真的通了
+
+本地跑没用，要从外网打一遍：
+
+```powershell
+$u = "https://你的地址.app.lhr.life"
+curl.exe "$u/api/health"
+curl.exe "$u/api/search?q=图书馆几点开门&top_k=3"
+curl.exe "$u/" -o page.html     # 首页约 27KB
+```
+
+期望：`/api/health` 返回 `"status": "ok"`，`/api/search` 返回 3 条命中，
+首页 200。
 
 ---
 
-## 方案 A：Render（免费额度 + 自动 HTTPS）
+## 方案 B：Render（免费实例，但**要绑卡**）
 
 1. 打开 <https://render.com>，用 GitHub 账号注册
 
@@ -26,7 +93,7 @@ Render / Railway 拉代码需要公网可达的 Git 仓库。
    > 必须先在 Billing → Payment Method 添加一张银行卡**，否则创建接口直接
    > 返回 `402 Payment information is required`。免费实例同样要过这道卡墙。
    > 绑卡时会做 **$1 临时授权**（只验证卡，不扣款），Hobby 套餐免费实例
-   > 750 小时/月不产生费用。不想绑卡就走方案 B / C。
+   > 750 小时/月不产生费用。不想绑卡就走方案 A。
 
    **绑卡具体在哪点**：登录后打开 <https://dashboard.render.com/billing>，
    页面中间找到 **Payment Method** 卡片（当前显示 `No card on file.`），
@@ -80,19 +147,32 @@ Render / Railway 拉代码需要公网可达的 Git 仓库。
 
 ---
 
-## 方案 B：Railway（免费额度，部署更快）
+## 方案 C：Railway（免绑卡，未实测）
 
-1. <https://railway.app> 注册
+官方 pricing 页（2026-12 取材）Free 档写明 **`No credit card required`**，
+含 `$5 of monthly usage credits`、`services wake on request`，
+单服务上限 `1 vCPU / 0.5 GB RAM`、`0.5 GB volume`。
+
+1. <https://railway.app> 注册（GitHub 账号）
 2. **New Project → Deploy from GitHub repo**
+
+   > 注意：Railway 只能连 **GitHub**，不能直接填 Gitee 地址。
+   > 本仓库已经镜像到 <https://github.com/UwithCf/campus-rag>，用 GitHub 那个。
+
 3. Railway 会自动识别仓库里的 `Procfile` 和 `requirements-cloud.txt`
-4. **Variables** 里加 `CAMPUS_RAG_*`（同方案 A）
+4. **Variables** 里加 `CAMPUS_RAG_*`（同方案 B）
 5. **Settings → Networking → Generate Domain** 拿公网地址
 
-免费额度按小时计算，用完会停；适合短期演示。
+免费档限制：1 个项目、3 个服务、构建超时 10 分钟、日志保留 3 天、
+**自定义域名只有试用期有**。额度用完服务会停。
+
+> 本项目没在 Railway 上实测过（本机没有 node/npm，装不了 Railway CLI；
+> 网页路径需要注册账号）。列在这里是因为它是**唯一官方写明免绑卡又有
+> 托管运行**的平台。如果你只有储蓄卡又想长期在线，值得试。
 
 ---
 
-## 方案 C：Koyeb（免费一个实例）
+## 方案 D：Koyeb（免费实例，**要绑卡**）
 
 1. <https://koyeb.com> 注册
 2. **Create Service → GitHub**
@@ -100,32 +180,61 @@ Render / Railway 拉代码需要公网可达的 Git 仓库。
 4. 实例类型选 `Free`，Open HTTP port 会自动注入
 5. 部署完给一个 `https://xxx.koyeb.app`
 
+> 2026-12 复核：Koyeb 免费实例在创建时同样要求添加支付方式，只有储蓄卡
+> 通常过不去。没实测成功，仅供了解。
+
+---
+
+## 方案 E：Zeabur（免费档**不含**托管运行）
+
+曾经可以用免费档跑容器，但 2026-12 复核时官网已经把共享集群标成
+**「已淘汰」**，免费档现在只剩「管理自有服务器」——也就是说你得先有一台
+服务器才能用它。**免费白嫖跑容器这条路已经没了。**
+
+---
+
+## 方案 F：cloudflared 快速隧道（本机实测失败）
+
+`cloudflared tunnel --url http://127.0.0.1:8000` 理论上能拿到
+`https://xxx.trycloudflare.com`，但本机实测：
+
+- 隧道进程显示 `Registered tunnel connection`，也打印了地址
+- 但该域名 **DNS 根本不解析**（本机 DNS、8.8.8.8、nslookup 全部 NXDOMAIN）
+- 强行 `--resolve` 到 Cloudflare 边缘 IP，返回 **HTTP 530**
+
+换 `--protocol http2` 重启也一样。这条路在本网络环境下不通，
+如果你在别的网络想试，命令是：
+
+```powershell
+& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --url http://127.0.0.1:8000 --no-autoupdate
+```
+
 ---
 
 ## 部署后自检
 
-拿到地址后按顺序跑这四条：
+拿到地址后按顺序跑这几条：
 
 ```bash
 # 1. 服务是否起来
 curl https://你的地址/api/health
 
-# 2. 检索是否正常（应返回 confidence: high）
-curl "https://你的地址/api/search?q=奖学金&k=2"
+# 2. 检索是否正常
+curl "https://你的地址/api/search?q=图书馆几点开门&top_k=3"
 
-# 3. 库外问题是否被标成资料不足
-curl "https://你的地址/api/search?q=图书馆几点关门&k=2"
-
-# 4. 首页能不能打开
+# 3. 首页能不能打开
 curl -I https://你的地址/
 ```
 
 期望结果：
 
 - `/api/health` 返回 `{"status":"ok",...,"pdf":true}`
-- 第 2 条 `confidence` 是 `high`
-- 第 3 条 `confidence` 是 `none`，`confidence_label` 是"资料不足"
-- 第 4 条返回 200
+- 第 2 条返回 3 条命中，带 `score` 和 `source`
+- 第 3 条返回 200
+
+> `/api/ask` 在没配 `CAMPUS_RAG_API_KEY` 时会返回 **503
+> `{"error": "未配置大模型 API，当前仅支持检索模式"}`**——这是设计如此，
+> 不是部署失败。配置密钥后才会返回 AI 回答。
 
 ---
 
@@ -162,6 +271,13 @@ git push
 ---
 
 ## 常见问题
+
+**Q：隧道地址打开是 502 `no tunnel`？**
+目标写成了 `localhost`。改成 `127.0.0.1`（见方案 A 的说明）。
+
+**Q：隧道地址 DNS 都不解析？**
+`localhost.run` 的免费地址是即时生成的，偶尔要等十几秒才生效；
+如果一直不解析，就是隧道进程已经断了，重开一个。
 
 **Q：部署后 502 / 服务起不来？**
 看平台日志。最常见的原因是 `PORT` 没被正确读取——确认没有手动传

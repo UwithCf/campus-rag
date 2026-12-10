@@ -436,22 +436,41 @@ python scripts/benchmark.py --repeats 200
 python main.py --web --hybrid
 ```
 
-### 免费云平台（有 HTTPS 公网地址）
+### 公网地址（零注册、零绑卡）
+
+仓库自带 `start-public.ps1`，一条命令同时起本地服务和公网隧道，拿到一个
+`https://xxxx.app.lhr.life` 的 HTTPS 地址：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File start-public.ps1
+```
+
+用 Windows 自带的 `ssh` 反向转发到 `localhost.run`，不装任何工具、不注册、
+不绑卡。代价是**地址每次重启都变**，且**电脑必须开着**。
+
+> 手动版：`ssh -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -R 80:127.0.0.1:8000 nokey@localhost.run`
+>
+> 目标必须写 `127.0.0.1` 而不是 `localhost`——Windows 上 `localhost` 优先解析到
+> IPv6 的 `::1`，而 Python 的 `HTTPServer` 只监听 IPv4，会导致公网侧
+> `502 no tunnel`。这个坑已在脚本里修掉。
+
+### 托管云平台
 
 项目已做云平台适配——平台注入 `PORT` 时自动监听 `0.0.0.0`、处理 SIGTERM、
 带 `/api/health` 健康检查。仓库里已有 `render.yaml` 和 `Procfile`，**不用改代码**：
 
-| 平台 | 免费额度 | 说明 |
-|---|---|---|
-| Render | 750 小时/月 | 15 分钟无访问休眠，冷启动约 30~60 秒；**建服务前必须先绑卡**（免费实例也一样，$1 临时授权不扣款） |
-| Railway | 按小时配额 | 部署最快，额度用完会停 |
-| Koyeb | 一个免费实例 | 自动给 `*.koyeb.app` 域名 |
+| 平台 | 要绑卡 | 免费额度 | 说明 |
+|---|---|---|---|
+| Render | **要** | 750 小时/月 | 休眠 15 分钟，冷启动 30~60 秒；建服务前必须绑卡（$1 临时授权不扣款） |
+| Railway | 不要 | $5/月额度 | 官方写明 `No credit card required`；只连 GitHub，本仓库已镜像 |
+| Koyeb | **要** | 一个免费实例 | 自动给 `*.koyeb.app` |
+| Zeabur | — | **无托管运行** | 免费档共享集群已淘汰，只剩「管理自有服务器」 |
 
-不想绑卡时可以用 Cloudflare 快速隧道临时演示（`cloudflared tunnel --url
-http://127.0.0.1:8000`，得到 `https://xxx.trycloudflare.com`）——浏览器直接能开、
-无警告页，但地址随进程重启而变，只适合当面演示，不能写进简历。
+实测结论：**只有储蓄卡时，SSH 隧道（上面那个）是唯一跑通的路**。Render 和
+Koyeb 的卡墙只有信用卡能过；cloudflared 快速隧道在本机 DNS 不解析、返回 530，
+也不可用。
 
-完整步骤（含自检命令）见 [docs/DEPLOY_CLOUD.md](docs/DEPLOY_CLOUD.md)。
+完整步骤（含各方案实测记录与自检命令）见 [docs/DEPLOY_CLOUD.md](docs/DEPLOY_CLOUD.md)。
 
 ### 自有服务器
 
@@ -473,7 +492,8 @@ http://127.0.0.1:8000`，得到 `https://xxx.trycloudflare.com`）——浏览�
 - [x] **v0.7 拒答与多轮**：置信度三档判定、多轮追问补全、LSA 索引缓存
 - [ ] **更强的拒答**：引入轻量分类器替代阈值组合，进一步降低库外误判
 - [ ] **可选向量后端**：接入 bge-m3 等预训练 embedding，与 LSA 做 A/B（可选依赖）
-- [ ] **线上部署**：云服务器 + 鉴权 + HTTPS（清单已备）
+- [ ] **固定公网域名**：目前用 SSH 隧道，地址每次重启都变；要固定地址需自有服务器
+  （`docs/DEPLOY.md`）或付费隧道套餐
 
 ## 项目亮点
 

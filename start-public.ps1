@@ -1,4 +1,4 @@
-﻿# campus-rag 公网演示启动脚本
+# campus-rag 公网演示启动脚本
 #
 # 一条命令同时启动本地服务 + 公网隧道，得到一个 https 地址。
 # 不需要服务器、不需要绑卡、不需要下载任何工具（用 Windows 自带的 ssh）。
@@ -57,10 +57,15 @@ Write-Host "  Note: the URL changes every restart; free tier bandwidth is limite
 Write-Host ""
 
 try {
-    & ssh -o StrictHostKeyChecking=no `
+    # 关键：目标必须写 127.0.0.1，不能写 localhost。
+    # 在 Windows 上 localhost 会优先解析到 IPv6 的 ::1，而 Python 的 HTTPServer
+    # 默认只监听 IPv4 的 127.0.0.1，SSH 转发连不上后端，公网侧就报
+    # 502 "no tunnel"。改成 127.0.0.1 强制走 IPv4。
+    & ssh -T -o StrictHostKeyChecking=no `
           -o UserKnownHostsFile=NUL `
           -o ServerAliveInterval=15 `
-          -R "80:localhost:$port" `
+          -o ExitOnForwardFailure=yes `
+          -R "80:127.0.0.1:$port" `
           nokey@localhost.run
 }
 finally {

@@ -497,8 +497,9 @@ powershell -ExecutionPolicy Bypass -File start-public.ps1
 - [x] **v0.7 拒答与多轮**：置信度三档判定、多轮追问补全、LSA 索引缓存
 - [ ] **更强的拒答**：引入轻量分类器替代阈值组合，进一步降低库外误判
 - [ ] **可选向量后端**：接入 bge-m3 等预训练 embedding，与 LSA 做 A/B（可选依赖）
-- [ ] **固定公网域名**：目前用 SSH 隧道，地址每次重启都变；要固定地址需自有服务器
-  （`docs/DEPLOY.md`）或付费隧道套餐
+- [ ] **固定公网域名**：SSH 隧道的地址每次重启都变。Railway 免费档免绑卡、
+  给长期有效的 `*.up.railway.app`，配置已备好但**尚未在真实构建中验证**，
+  见 `docs/DEPLOY_CLOUD.md` 方案 C；自有服务器方案见 `docs/DEPLOY.md`
 
 ## 项目亮点
 

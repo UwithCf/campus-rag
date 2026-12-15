@@ -208,6 +208,10 @@ class ConversationalSearchEngine:
         self.previous_question: str | None = None
         self.previous_results: list[SearchResult] = []
         self.last_resolved: str | None = None
+        # 本轮检索实际使用的问题（可能已补全上文）。置信度评估必须用它，
+        # 不能用用户原话——此时 previous_question 已经更新成本轮原话，
+        # 再调 resolve 会因 "previous_question in text" 而错判为原问题。
+        self.last_query: str | None = None
 
     def fork(self) -> ConversationalSearchEngine:
         """派生一个共享底层索引、但追问状态完全独立的引擎。
@@ -218,18 +222,23 @@ class ConversationalSearchEngine:
         """
         return ConversationalSearchEngine(self.base)
 
-    def resolve(self, question: str) -> str:
-        """返回实际用于检索的问题（可能是补全后的）。"""
+    def resolve(self, question: str, previous: str | None = None) -> str:
+        """返回实际用于检索的问题（可能是补全后的）。
+
+        ``previous`` 显式给出上一轮原话时用它补全，便于调用方在不改变
+        引擎状态的前提下得到与 ``search`` 完全一致的实际查询。
+        """
         text = question.strip()
-        if not text or not self.previous_question:
+        context = self.previous_question if previous is None else previous
+        if not text or not context:
             return text
         if not is_referential(text):
             return text
         # 追问已经提到了上一轮的问题，说明用户自己在补充上下文
-        if self.previous_question in text:
+        if context in text:
             return text
 
-        context = self.previous_question.strip()
+        context = context.strip()
         # 上一轮本身也是追问时，避免无限叠加：只保留最近两轮
         if len(context) > 40:
             context = context[:40]
@@ -254,16 +263,24 @@ class ConversationalSearchEngine:
         self.previous_question = None
         self.previous_results = []
         self.last_resolved = None
+        self.last_query = None
 
     def search(self, query: str, top_k: int = 3) -> list[SearchResult]:
         resolved = self.resolve(query)
+        self.last_query = resolved
         self.last_resolved = resolved if resolved != query.strip() else None
         results = self.base.search(resolved, top_k=top_k)
         self.remember(query, results)
         return results
 
     def bm25_scores(self, query: str, top_k: int = 3) -> list[float]:
-        return self.base.bm25_scores(self.resolve(query), top_k=top_k)
+        text = query.strip()
+        if self.last_query is not None and text == self.last_query:
+            # 调用方传入的已经是本轮实际检索使用的查询，不能再补全一次
+            actual = text
+        else:
+            actual = self.resolve(query)
+        return self.base.bm25_scores(actual, top_k=top_k)
 
     @property
     def bm25(self):
@@ -276,3 +293,16 @@ class ConversationalSearchEngine:
         if callable(inner):
             return inner(resolved)
         return resolved
+
+
+def stateless_engine(engine: SearchEngine) -> SearchEngine:
+    """去掉带会话状态的包装层，保留查询改写等只读语义。
+
+    ``/api/search`` 是独立的单次检索接口，不能读写任何会话的
+    ``previous_question`` / ``last_resolved``。``ConversationalSearchEngine``
+    只是最外层的会话状态包装，拆掉它后 ``ExpandedSearchEngine`` 的改写
+    仍然生效。
+    """
+    while isinstance(engine, ConversationalSearchEngine):
+        engine = engine.base
+    return engine

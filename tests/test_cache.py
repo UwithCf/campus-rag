@@ -146,11 +146,23 @@ class CacheRobustnessTest(unittest.TestCase):
 
     def test_unwritable_cache_dir_does_not_break_search(self):
         """写不了缓存只是慢一点，不能影响检索本身。"""
+        # 用普通文件占住缓存目录的父路径：mkdir 会真的触发 OSError，
+        # 而不是像不存在的多级目录那样被成功创建。
+        blocker = Path(self.tmp.name) / "blocked"
+        blocker.write_text("not a directory", encoding="utf-8")
         engine = HybridSearchEngine(
             SearchEngine(self.docs),
-            cache_dir=Path(self.tmp.name) / "absent" / "deep" / "path",
+            cache_dir=blocker / "child",
         )
         self.assertTrue(engine.search("奖学金", top_k=1))
+
+    def test_cache_dir_creates_missing_parents(self):
+        """正常情况：多级缓存目录会被自动创建并写入缓存文件。"""
+        cache = Path(self.tmp.name) / "absent" / "deep" / "path"
+        engine = HybridSearchEngine(SearchEngine(self.docs), cache_dir=cache)
+        self.assertTrue(engine.search("奖学金", top_k=1))
+        self.assertTrue(cache.is_dir())
+        self.assertEqual(len(list(cache.glob("lsa-*.json"))), 1)
 
     def test_index_without_cache_has_no_files(self):
         index = LSAIndex(["奖学金每年8000元。", "助学金需要困难证明。"])

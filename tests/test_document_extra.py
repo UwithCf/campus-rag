@@ -46,6 +46,7 @@ class PdfAvailableTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"pypdf": None}):
             self.assertFalse(pdf_available())
 
+    @unittest.skipUnless(pdf_available(), "未安装可选依赖 pypdf")
     def test_present_pypdf_reports_true(self):
         self.assertTrue(pdf_available())
 

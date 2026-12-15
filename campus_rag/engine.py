@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .bm25 import BM25, SearchResult, tokenize
 from .chunker import Chunk, chunk_text
-from .document import Document, load_documents
+from .document import Document, load_documents, skipped_documents
 
 
 class SearchEngine:
@@ -21,6 +21,8 @@ class SearchEngine:
         overlap: int = 60,
     ) -> None:
         self.documents: list[Document] = load_documents(data_dir)
+        # 保存本实例加载时的跳过列表：并发构造多个引擎时互不覆盖。
+        self.skipped: list[str] = skipped_documents()
         if not self.documents:
             raise ValueError(f"在 {data_dir} 下没有找到可用的 .txt / .md / .docx 文档")
 

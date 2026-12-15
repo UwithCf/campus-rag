@@ -18,7 +18,7 @@ from .confidence import ConfidenceReport, assess
 from .document import pdf_available, skipped_documents
 from .engine import SearchEngine
 from .llm import LLMError
-from .query import describe_mode
+from .query import describe_mode, stateless_engine
 from .rag import ConversationalRAG, RAGPipeline, _accepts_history
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -52,8 +52,32 @@ class SessionStore:
         self._order: list[str] = []
         self._supports_history = _accepts_history(pipeline)
 
+    def _new_conversation(self, max_turns: int) -> ConversationalRAG:
+        # 每个会话派生独立的 pipeline / engine：ConversationalSearchEngine
+        # 的 previous_question 存在实例上，多线程共享会让 A 的追问拿到
+        # B 的上文。pipeline 没有 fork（测试替身）时退回共享实例。
+        fork_pipeline = getattr(self._pipeline, "fork", None)
+        pipeline = fork_pipeline() if callable(fork_pipeline) else self._pipeline
+        return ConversationalRAG(pipeline, max_turns=max_turns)
+
+    def _evict_locked(self) -> None:
+        """超出上限时淘汰最久未使用的会话，但跳过正在处理请求的会话。"""
+        while len(self._order) > self._max_sessions:
+            victim = next(
+                (key for key in self._order[:-1] if not self._conversations[key].busy),
+                None,
+            )
+            if victim is None:
+                break
+            self._order.remove(victim)
+            self._conversations.pop(victim, None)
+
     def get(self, session_id: str | None) -> ConversationalRAG:
-        key = (session_id or "").strip() or "__anonymous__"
+        key = (session_id or "").strip()
+        if not key:
+            # 不带会话头的请求必须彼此隔离：不缓存、不记历史，每次都是
+            # 独立的一次性会话，避免所有匿名客户端共享多轮上下文。
+            return self._new_conversation(0)
         with self._lock:
             existing = self._conversations.get(key)
             if existing is not None:
@@ -61,25 +85,19 @@ class SessionStore:
                 self._order.append(key)
                 return existing
 
-            # 每个会话派生独立的 pipeline / engine：ConversationalSearchEngine
-            # 的 previous_question 存在实例上，多线程共享会让 A 的追问拿到
-            # B 的上文。pipeline 没有 fork（测试替身）时退回共享实例。
-            fork_pipeline = getattr(self._pipeline, "fork", None)
-            pipeline = fork_pipeline() if callable(fork_pipeline) else self._pipeline
-            conversation = ConversationalRAG(
-                pipeline,
+            conversation = self._new_conversation(
                 # 不支持 history 的实现不必记录历史，避免白占内存
-                max_turns=3 if self._supports_history else 0,
+                3 if self._supports_history else 0,
             )
             self._conversations[key] = conversation
             self._order.append(key)
-            while len(self._order) > self._max_sessions:
-                evicted = self._order.pop(0)
-                self._conversations.pop(evicted, None)
+            self._evict_locked()
             return conversation
 
     def reset(self, session_id: str | None) -> None:
-        key = (session_id or "").strip() or "__anonymous__"
+        key = (session_id or "").strip()
+        if not key:
+            return
         with self._lock:
             conversation = self._conversations.pop(key, None)
             if key in self._order:
@@ -112,6 +130,9 @@ def _assess_query(engine: SearchEngine, query: str, top_k: int) -> ConfidenceRep
 def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
     """为每个服务器实例绑定检索内核，避免全局状态。"""
 
+    # /api/search 是独立检索，不能碰会话上下文：拆掉外层会话包装，
+    # 保留查询改写等只读语义。
+    search_engine = stateless_engine(engine)
     sessions = SessionStore(pipeline) if pipeline is not None else None
 
     class CampusRAGHandler(BaseHTTPRequestHandler):
@@ -177,10 +198,10 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                     {
                         "status": "ok",
                         "version": __version__,
-                        "documents": len(engine.documents),
-                        "chunks": len(engine.chunks),
+                        "documents": len(search_engine.documents),
+                        "chunks": len(search_engine.chunks),
                         "llm": pipeline is not None,
-                        "mode": getattr(engine, "mode", "bm25"),
+                        "mode": getattr(search_engine, "mode", "bm25"),
                         "max_question_chars": MAX_QUESTION_CHARS,
                         "multi_turn": True,
                         "confidence": True,
@@ -209,7 +230,7 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                 top_k = max(1, min(top_k, 10))
 
                 started = time.perf_counter()
-                results = engine.search(query, top_k=top_k)
+                results = search_engine.search(query, top_k=top_k)
                 elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
 
                 payload = {
@@ -218,13 +239,13 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                     "elapsed_ms": elapsed_ms,
                 }
                 # 让前端能提示"资料可能不足"，避免用户误信擦边结果
-                report = _assess_query(engine, query, top_k)
+                report = _assess_query(search_engine, query, top_k)
                 if report is not None:
                     payload["confidence"] = report.level.value
                     payload["confidence_label"] = report.level.label
                     if report.reason:
                         payload["confidence_reason"] = report.reason
-                expand = getattr(engine, "expand", None)
+                expand = getattr(search_engine, "expand", None)
                 if callable(expand):
                     expanded = expand(query)
                     if expanded != query:

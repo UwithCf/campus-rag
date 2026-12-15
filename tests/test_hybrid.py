@@ -55,7 +55,7 @@ class LSATest(unittest.TestCase):
         self.assertEqual(ranked[0][0], 2)
 
     def test_search_respects_top_k(self):
-        self.assertLessEqual(len(self.index.search("学生", top_k=1)), 1)
+        self.assertEqual(len(self.index.search("学生", top_k=1)), 1)
 
     def test_empty_query_has_no_scores(self):
         self.assertEqual(self.index.scores(""), [0.0] * len(self.documents))

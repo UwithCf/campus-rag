@@ -82,7 +82,7 @@ ssh -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL `
 ```powershell
 $u = "https://你的地址.app.lhr.life"
 curl.exe "$u/api/health"
-curl.exe "$u/api/search?q=图书馆几点开门&top_k=3"
+curl.exe "$u/api/search?q=图书馆几点开门&k=3"
 curl.exe "$u/" -o page.html     # 首页约 27KB
 ```
 
@@ -371,7 +371,11 @@ git pull
 - 免费号**只有一个 Web App**，且不支持自定义启动命令，所以走 WSGI 而不是
   `python main.py --web`。
 - 免费号出站白名单：大模型 API 调不通，`/api/ask` 返回 503 是正常的。
-- 会话历史存在进程内存里，平台回收 worker 后会清空（前端刷新即可）。
+- 会话历史存在进程内存里（`SessionStore`），平台回收 worker 后会清空（前端刷新即可）。
+  PythonAnywhere 免费号默认单 worker；如果配置多个 worker，同一个 `X-Session-Id` 的请求会被分到
+  不同进程、会话被拆分，需要单进程、粘性会话或外置存储——当前没有跨 worker 共享。
+- POST 请求体上限 64 KB：WSGI 层在读取前按 `Content-Length` 检查，超过 `MAX_BODY_BYTES`
+  时不整包读入内存，直接交给 web.py 返回 400。
 - 别用免费号跑真实业务流量；这里有 CSP、`X-Frame-Options` 等基础防护，
   但没有鉴权，任何人都能访问。
 
@@ -386,7 +390,7 @@ git pull
 curl https://你的地址/api/health
 
 # 2. 检索是否正常
-curl "https://你的地址/api/search?q=图书馆几点开门&top_k=3"
+curl "https://你的地址/api/search?q=图书馆几点开门&k=3"
 
 # 3. 首页能不能打开
 curl -I https://你的地址/

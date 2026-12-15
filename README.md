@@ -6,8 +6,8 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-success)
-![Tests](https://img.shields.io/badge/tests-418%20passed-success)
-![Coverage](https://img.shields.io/badge/coverage-100%25%20branch-brightgreen)
+![Tests](https://img.shields.io/badge/tests-passing-success)
+![Coverage](https://img.shields.io/badge/coverage-100%25%20branch%20(campus_rag)-brightgreen)
 ![Recall](https://img.shields.io/badge/Recall%405-100%25-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -15,7 +15,7 @@
 
 学校的规定散落在学生手册、教务通知和各种 Word 文档里，想查“奖学金要什么条件”“考试作弊怎么处理”，往往要翻半天。
 
-campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助手**。当前 v0.8.2 已完成完整链路：
+campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助手**。当前 v0.8.3 已完成完整链路：
 
 - 支持 `.txt` / `.md` / `.docx`（全部标准库实现）/ `.pdf`（可选依赖 `pypdf`）
   真接学校文档时：扫描件 PDF 没有文字层，会明确提示需要 OCR 而不是静默失败
@@ -24,10 +24,10 @@ campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助
 - 手写 LSA（TF-IDF + 幂迭代 SVD）做语义召回，RRF 融合两路排名
 - **查询改写**：把“挂科”“换专业”等口语自动补成“不及格”“转专业”等正式表述
 - **多轮追问**：“那一周以上呢”能继承上一轮话题，Web / CLI 都支持
-- **置信度拒答**：资料确实答不了时直接说“无法确定”，而不是对着无关内容硬编
+- **置信度提示与严格拒答**：检索结果附 HIGH / LOW / NONE 三档置信度；默认只有完全没有检索结果才直接拒答，`--strict` / API `strict` 下 `NONE` 直接拒答、不调用模型
 - 接入任意 OpenAI Chat Completions 兼容的大模型，生成带 `[1] [2]` 引用编号的回答
 - 零依赖 Web 界面，检索 / AI 回答双模式，显示耗时、改写与置信度提示
-- 418 个单元测试（语句与分支覆盖率均为 100%）+ 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
+- 全部单元测试通过（`campus_rag` 包语句与分支覆盖率均为 100%，由 CI 守住）+ 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
 - 自带性能基准：28 个片段下混合检索单次查询约 0.17 ms，叠加置信度评估约 0.23 ms
 - LSA 索引可落盘缓存，二次启动 20~44 倍加速（随语料规模提升）
 - **全程零第三方依赖**，clone 下来就能跑
@@ -143,7 +143,8 @@ python main.py "奖学金申请需要什么条件" --hybrid --json
 ```
 
 `--answer --json` 会额外返回 `answer`、`sources`、`citations`（模型实际引用的编号）、
-`invalid_citations`（越界的引用编号，正常应为空数组）和 `refused`（是否因资料不足而拒答）。
+`invalid_citations`（越界的引用编号，正常应为空数组）和 `refused`（是否未调用模型直接拒答：
+没有任何检索结果，或 `strict=True` 且置信度为 `NONE`）。
 口语词被改写时输出里会多一个 `expanded_query` 字段；用 `--no-expand` 时该字段不出现。
 
 两种模式都会带上置信度，可以直接用来决定要不要把结果展示给用户：
@@ -182,6 +183,7 @@ python main.py --web --hybrid    # 重启后 "AI 回答" 标签会自动启用
 ```text
 campus-rag/
 ├── campus_rag/
+│   ├── __init__.py    # 包版本号
 │   ├── document.py    # txt / md / docx 解析；pdf 为可选依赖
 │   ├── chunker.py     # 段落感知切分 + 重叠窗口
 │   ├── bm25.py        # 中文分词 + BM25
@@ -193,11 +195,13 @@ campus-rag/
 │   ├── llm.py         # OpenAI 兼容客户端（urllib 实现，带重试）
 │   ├── rag.py         # 检索 → Prompt → 大模型 → 引用 / 多轮会话
 │   ├── web.py         # 标准库 http.server Web 服务（含会话存储）
-│   ├── static/
-│   │   └── index.html # 零依赖前端（单文件 HTML/CSS/JS）
+│   ├── wsgi.py        # PythonAnywhere / 通用 WSGI 适配层
 │   ├── evaluation.py  # Recall@K / MRR / Hit@3 / nDCG 评测
-│   └── cli.py         # 命令行入口
+│   ├── cli.py         # 命令行入口
+│   └── static/
+│       └── index.html # 零依赖前端（单文件 HTML/CSS/JS）
 ├── data/              # 示例文档（可替换成自己的资料）
+│   └── README.md      # 示例数据说明
 ├── eval/
 │   ├── questions.jsonl      # 30 道标准评测题
 │   ├── questions_hard.jsonl # 15 道口语化评测题
@@ -208,20 +212,33 @@ campus-rag/
 ├── scripts/
 │   ├── evaluate.py    # 一键跑评测（--hybrid / --expand）
 │   └── benchmark.py   # 一键跑性能基准
-├── tests/             # 418 个单元测试
+├── tests/             # 单元测试（标准库 unittest / pytest 均可运行）
+├── tools/
+│   └── deploy_render.py  # 调 Render API 一键部署（可选）
 ├── docs/
 │   ├── ui.jpg         # Web 检索界面截图
 │   ├── ui-ai.jpg      # Web AI 回答截图
 │   ├── DESIGN.md      # 架构、取舍、评测方法与面试讲法
-│   └── DEPLOY.md      # 云服务器部署清单
+│   ├── DEPLOY.md      # 云服务器部署清单
+│   ├── DEPLOY_CLOUD.md # 免费云平台部署（含 PythonAnywhere WSGI）
+│   └── images/
+│       └── render-add-card.png
+├── .github/
+│   └── workflows/
+│       └── ci.yml     # GitHub Actions：3.10 / 3.12 测试矩阵、覆盖率、lint、评测
 ├── main.py            # 项目入口
+├── pythonanywhere_wsgi.py  # PythonAnywhere WSGI 入口（仓库根）
+├── start-public.ps1   # 一键起本地服务 + SSH 公网隧道
 ├── requirements.txt   # 空（核心零依赖）
 ├── requirements-cloud.txt  # 云端额外装 pypdf
+├── pyproject.toml     # ruff 配置（不引入运行时依赖）
 ├── render.yaml        # Render 部署配置
 ├── railway.json       # Railway 部署配置（构建器/启动/健康检查）
 ├── railpack.json      # Railway 构建器的依赖文件声明（见部署文档）
+├── .gitignore         # 忽略缓存 / 本地环境文件
 ├── .python-version    # 云端 Python 版本（3.12）
 ├── Procfile           # Railway / Koyeb 启动声明
+├── CHANGELOG.md       # 版本变更记录
 └── LICENSE
 ```
 
@@ -248,36 +265,34 @@ campus-rag/
                  │
   问题 ──────────┴──▶ Top-K 片段
                        │
-                       ▼
-            confidence.py 置信度评估
-              │              │
-         ┌────┴────┐         │
-         ▼         ▼         ▼
-      NONE      LOW        HIGH
-      拒答     提示后回答    正常回答
-                 │           │
-                 └─────┬─────┘
-                       ▼
-                  rag.py 拼 Prompt
-                       │
-             ┌─────────┴─────────┐
-             ▼                   ▼
-        检索模式             AI 模式
-        直接返回片段      大模型 → 带引用回答
+          ┌────────────┴────────────┐
+          ▼                         ▼
+   检索模式：直接返回片段      confidence.py 置信度评估
+                                  │
+                    ┌─────────────┼──────────────┐
+                    ▼             ▼              ▼
+              没有任何检索结果   HIGH/LOW/NONE   strict=True 且 NONE
+                    │          （默认宽松）           │
+                    ▼             │                  ▼
+                 直接拒答          ▼              直接拒答，不调模型
+                            rag.py 拼 Prompt
+                          （LOW/NONE 附低置信提示）
+                                  │
+                                  ▼
+                       大模型 → 带引用回答
 ```
 
-Web 界面通过 `/api/search` 和 `/api/ask` 调用同一套内核；没有配置 API Key 时，AI 标签自动禁用，只保留检索。`--hybrid` 在检索和 AI 两种模式下都生效。
+Web 界面通过 `/api/search` 和 `/api/ask` 调用同一套内核；没有配置 API Key 时，AI 标签自动禁用，只保留检索。`--hybrid` 在检索和 AI 两种模式下都生效。`/api/search` 使用无状态底层引擎，请求之间不共享、不污染追问上下文；只有 `/api/ask` 走会话与多轮。
 
 | 接口 | 说明 |
 |---|---|
 | `GET /` | Web 界面 |
 | `GET /api/health` | 文档数、片段数、检索模式、AI 是否就绪 |
-| `GET /api/search?q=问题&k=5` | 检索片段，返回得分、耗时与置信度 |
-| `POST /api/ask` | 请求体 `{"question": "..."}`，返回带引用回答与置信度 |
-| `POST /api/reset` | 清空当前会话的多轮上下文 |
+| `GET /api/search?q=问题&k=5` | 无状态检索片段，返回得分、耗时与置信度；不读写会话上下文 |
+| `POST /api/ask` | 请求体 `{"question": "..."}`（可选 `"strict": true` 或查询参数 `?strict=1`），走会话与多轮，返回带引用回答与置信度 |
+| `POST /api/reset` | 清空 `X-Session-Id` 对应会话的多轮上下文 |
 
-多轮对话靠请求头 `X-Session-Id` 区分会话；不带则视为匿名单轮请求。服务端最多保留
-64 条会话，超出时淘汰最久未使用的。单个问题最多 500 字，请求体上限 64 KB；`k` 会被限制在 1–10。
+多轮对话靠请求头 `X-Session-Id` 区分会话：带 id 的会话按 id 保存（最多 64 条，超出时淘汰最久未使用的），同一会话的并发请求串行处理、互不串话；不带或空白 `X-Session-Id` 视为**匿名单轮请求**——每次请求独立、不缓存、不保留历史，不再共享 `__anonymous__` 会话。单个问题最多 500 字，请求体上限 64 KB（WSGI 入口同样按 `Content-Length` 在读取前拦截，超限不会整包读入内存）；`k` 会被限制在 1–10。
 
 ### 混合检索怎么做的？
 
@@ -332,6 +347,8 @@ A: 命中「第八条 辅修第二专业」,得分 32.787（与其他问题并�
 | `LOW` | 相关度偏低 | 回答，但提示模型“不确定就说无法确定” | 同左 |
 | `NONE` | 无法支撑 | **仍然交给模型**，附强提示 | 直接拒答，不调模型 |
 
+三档判定依据是 BM25 绝对下限（随语料规模缩放）、问题实义词是否出现在语料、以及 top1-top2 的 BM25 分差 gap；覆盖率（`coverage`）只作为诊断字段返回，不参与硬阈值判定。
+
 **为什么默认不硬拦。** 我实测过：纯词汇信号无法可靠区分库内库外——
 
 | 信号 | 库外最高 | 库内最低 |
@@ -344,7 +361,9 @@ A: 命中「第八条 辅修第二专业」,得分 32.787（与其他问题并�
 所以默认把最终判断交给看得懂语义的模型，`strict=True` 留给“对编造零容忍”的场景。
 
 在 10 个库外 + 10 个库内 + 10 个真实口语提问上实测：**库内 0 误拒、真实提问 0 误拒**
-（这是硬约束），库外 7 个判 NONE、1 个 LOW、2 个仍判 HIGH——由模型自己的规则兜底。
+（这是硬约束），库外 7 个判 NONE、其余 3 个为 LOW 或 HIGH。默认宽松下这 10 个库外问题都会交给模型，由 Prompt 的低置信提示和模型自己的规则兜底；`strict=True` 时 7 个 NONE 直接拒答、不调用模型。
+
+入口：CLI 加 `--strict`（仅 `--answer` 生效）；Web/WSGI 的 `/api/ask` 支持 JSON 字段 `{"strict": true}` 或查询参数 `?strict=1`。
 
 两个细节值得记一笔：
 
@@ -451,6 +470,21 @@ python main.py "挂科了还能顺利毕业吗" --hybrid --cache-dir .cache
 python scripts/benchmark.py --repeats 200
 ```
 
+## 测试与开发验证
+
+```bash
+# 全部单元测试（标准库 unittest）
+python -m unittest discover -s tests
+
+# 覆盖率：只统计 campus_rag 包（语句 + 分支），CI 要求 100%
+python -m pip install pytest pytest-cov
+python -m pytest -q --cov=campus_rag --cov-branch --cov-fail-under=100
+```
+
+> 覆盖率范围只包含 `campus_rag` 包，不含 `main.py`、`scripts/`、`tools/` 和 `pythonanywhere_wsgi.py`。
+> CI（`.github/workflows/ci.yml`）在 Python 3.10 与 3.12 上运行同样的测试与覆盖率门槛，并额外跑
+> ruff 检查 / 格式检查、`scripts/evaluate.py` 评测和 `scripts/benchmark.py` 性能基准。
+
 ## 部署
 
 本地演示：
@@ -500,6 +534,10 @@ WSGI 适配层）。Railway 也给固定域名且免绑卡，但配置只按构�
 > PythonAnywhere 免费号出站白名单访问不了大模型 API，所以那边只能开检索模式
 > （`/api/ask` 返回 503）。这是平台限制，不是部署失败。
 
+WSGI 入口（`pythonanywhere_wsgi.py` / `campus_rag/wsgi.py`）的会话存储同样在进程内存里：
+PythonAnywhere 免费号默认单 worker 没问题；如果平台配置了多个 worker，同一个 `X-Session-Id`
+的请求会被分到不同进程、会话被拆分，需要单进程、粘性会话或外置存储——当前没有实现跨 worker 共享。
+
 完整步骤（含各方案实测记录与自检命令）见 [docs/DEPLOY_CLOUD.md](docs/DEPLOY_CLOUD.md)。
 
 ### 自有服务器
@@ -534,10 +572,10 @@ WSGI 适配层）。Railway 也给固定域名且免绑卡，但配置只按构�
 - 手写 TF-IDF + 幂迭代 SVD，零依赖补齐语义召回，再用 RRF 融合两路排名
 - 查询改写解决口语与正式表述的鸿沟，口语题 Recall@5 提升到 100%
 - 段落感知切分策略，保证条款级检索结果的完整性
-- **置信度拒答**：融合分只反映名次，改用 BM25 绝对分 + 覆盖率组合判定，库内 0 误拒
+- **置信度提示与严格拒答**：融合分只反映名次，改用 BM25 绝对分（随语料规模缩放）+ 问题实义词是否在语料 + top1-top2 gap 判定三档；默认宽松只有零结果才拒答，`--strict` / API `strict` 下 NONE 直接拒答，库内 0 误拒
 - **多轮追问**：追问继承上一轮话题，历史只存用户原话，避免上下文逐轮膨胀
 - 零依赖 Web 界面，显示耗时、改写与置信度提示，快速连点不会串答案
-- 418 个单元测试 + 45 道两套评测，有基线、有消融、有性能数据
+- 全部单元测试通过（`campus_rag` 包 100% 分支覆盖）+ 45 道两套评测，有基线、有消融、有性能数据
 - 设计取舍、失败模式和面试讲法记录在 [docs/DESIGN.md](docs/DESIGN.md)
 
 ## 关于示例数据

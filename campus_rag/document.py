@@ -10,6 +10,7 @@ PDF 需要额外的解析库，因此做成**可选依赖**：装了 ``pypdf`` �
 from __future__ import annotations
 
 import logging
+import threading
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -136,6 +137,18 @@ def load_document(path: Path) -> Document:
 
 
 _SKIPPED: list[str] = []
+_SKIPPED_LOCK = threading.Lock()
+# 每个线程最近一次加载的跳过列表。并发加载（例如同时构造多个引擎）时
+# 各自的结果互不覆盖；其它线程/调用方仍可通过全局最近一次结果读取。
+_SKIPPED_LOCAL = threading.local()
+
+
+def _publish_skipped(skipped: list[str]) -> None:
+    """原子替换全局最近一次结果，并固定当前线程的独立结果。"""
+    global _SKIPPED
+    _SKIPPED_LOCAL.skipped = skipped
+    with _SKIPPED_LOCK:
+        _SKIPPED = list(skipped)
 
 
 def load_documents(root: str | Path) -> list[Document]:
@@ -150,35 +163,44 @@ def load_documents(root: str | Path) -> list[Document]:
     if not root.exists():
         raise FileNotFoundError(f"文档目录不存在：{root}")
 
-    _SKIPPED.clear()
+    skipped: list[str] = []
     documents: list[Document] = []
     empty_pdfs: list[str] = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
-            continue
-        if path.name.lower().startswith("readme"):
-            continue
-        try:
-            document = load_document(path)
-        except PDFUnavailableError:
-            # 缺少可选依赖是环境问题，必须让用户知道而不是静默跳过
-            raise
-        except (ValueError, OSError, zipfile.BadZipFile) as exc:
-            reason = str(exc).replace(f"{path.name}（", "（")
-            _SKIPPED.append(f"{path.name} {reason}")
-            continue
-        if document.text.strip():
-            documents.append(document)
-        elif path.suffix.lower() in PDF_SUFFIXES:
-            empty_pdfs.append(path.name)
+    try:
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+                continue
+            if path.name.lower().startswith("readme"):
+                continue
+            try:
+                document = load_document(path)
+            except PDFUnavailableError:
+                # 缺少可选依赖是环境问题，必须让用户知道而不是静默跳过
+                raise
+            except (ValueError, OSError, zipfile.BadZipFile) as exc:
+                reason = str(exc).replace(f"{path.name}（", "（")
+                skipped.append(f"{path.name} {reason}")
+                continue
+            if document.text.strip():
+                documents.append(document)
+            elif path.suffix.lower() in PDF_SUFFIXES:
+                empty_pdfs.append(path.name)
 
-    if not documents and empty_pdfs:
-        raise ValueError(
-            f"这些 PDF 没有抽取到文字（很可能是扫描件，需要 OCR）：{'、'.join(empty_pdfs[:3])}"
-        )
-    return documents
+        if not documents and empty_pdfs:
+            raise ValueError(
+                f"这些 PDF 没有抽取到文字（很可能是扫描件，需要 OCR）：{'、'.join(empty_pdfs[:3])}"
+            )
+        return documents
+    finally:
+        # 即使中途抛错（缺 PDF 依赖、全是扫描件），本轮已收集的跳过信息
+        # 仍然要发布，且不能与并发加载的另一个线程混在一个列表里。
+        _publish_skipped(skipped)
 
 
 def skipped_documents() -> list[str]:
     """返回上一次 load_documents 跳过的问题文件。"""
-    return list(_SKIPPED)
+    own = getattr(_SKIPPED_LOCAL, "skipped", None)
+    if own is not None:
+        return list(own)
+    with _SKIPPED_LOCK:
+        return list(_SKIPPED)

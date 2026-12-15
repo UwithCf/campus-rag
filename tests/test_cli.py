@@ -114,14 +114,14 @@ class SearchTest(CLITestCase):
 
     def test_top_k_is_respected(self):
         _, out, _ = self.run_cli("奖学金", "--json", "--top-k", "1")
-        self.assertLessEqual(len(json.loads(out)["results"]), 1)
+        self.assertEqual(len(json.loads(out)["results"]), 1)
 
     def test_expanded_query_is_reported(self):
         """口语词被改写时，JSON 里要能看出改写了什么。"""
         _, out, _ = self.run_cli("挂科", "--json")
         payload = json.loads(out)
-        if "expanded_query" in payload:
-            self.assertNotEqual(payload["expanded_query"], "挂科")
+        self.assertIn("expanded_query", payload)
+        self.assertEqual(payload["expanded_query"], "挂科 不及格 补考 重修")
 
     def test_no_expand_disables_rewrite(self):
         _, out, _ = self.run_cli("挂科", "--json", "--no-expand")

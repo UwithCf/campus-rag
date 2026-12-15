@@ -12,8 +12,8 @@ from unittest import mock
 
 from campus_rag.bm25 import BM25, tokenize
 from campus_rag.confidence import (
-    MIN_COVERAGE,
     MIN_GAP,
+    MIN_SCORE,
     Confidence,
     ConfidenceReport,
     _content_bigrams,
@@ -199,8 +199,8 @@ class AssessTest(unittest.TestCase):
 
     def test_thresholds_are_documented_values(self):
         """阈值是调参结果，写成常量便于复核，不该散落在代码里。"""
-        self.assertGreater(MIN_COVERAGE, 0)
-        self.assertLess(MIN_COVERAGE, 1)
+        self.assertGreater(MIN_SCORE, 0)
+        self.assertGreater(MIN_GAP, 0)
 
     def test_small_gap_is_low_not_high(self):
         """分差小于 MIN_GAP 说明只是擦边命中，不能报"资料充分"。

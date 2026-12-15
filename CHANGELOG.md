@@ -1,6 +1,48 @@
 # Changelog
 
-## 未发布
+## v0.8.3 (2026-12-15)
+
+### 修复
+
+- **`/api/search` 会污染会话检索上下文**：单次检索接口此前直接复用共享的
+  `ConversationalSearchEngine.search()`，会改写 `previous_question`，影响同进程里的
+  `/api/ask` 会话；现在 Web/WSGI 的搜索路由使用 `stateless_engine()` 去掉会话状态包装层，
+  保留 `ExpandedSearchEngine` 的查询改写语义。
+- **追问的置信度评估用错查询**：`RAGPipeline.answer` 现在先解析本轮实际查询再评估置信度，
+  `ConversationalSearchEngine.bm25_scores` 对已解析查询不再二次补全，
+  避免 `strict` 拒答与低置信提示基于错误文本。
+- **会话并发与匿名隔离**：`ConversationalRAG` 的 `ask`/`reset` 加锁串行，`SessionStore`
+  淘汰时会跳过正在处理请求的会话；不带/空白 `X-Session-Id` 的请求每次使用独立的一次性会话，
+  不再共享 `__anonymous__` 历史。`reset` 同时清空检索侧上下文。
+- **文档正文可突破 `<doc>` 边界**：`build_messages` 对 `result.text` 做 HTML 转义
+  （`quote=False`），防止资料中的 `</doc>` 等标记跳出资料块。
+- **并发加载文档时跳过记录串扰**：`load_documents` 改为线程本地记录并在完成后发布，
+  异常路径也会发布，避免并发请求/初始化的跳过列表互相污染。
+- **WSGI 超大请求体先读后判**：`campus_rag/wsgi.py` 在读取 POST body 前就按
+  `Content-Length` 与 `MAX_BODY_BYTES` 比较，超限时不读取，交由应用层返回 400。
+- **审计补充测试与细节**：补齐 WSGI/并发/会话/置信度/CLI/缓存测试，清理未使用常量与弱断言。
+  当前 454 个测试通过，`campus_rag` 语句 1619/1619、分支 492/492，覆盖率 100%。
+
+### 文档与 CI
+
+- **拒答口径对齐实现**：README 架构图与 `docs/DESIGN.md` 4.8 / 第 9 节统一为真实语义——
+  默认（宽松）只有完全没有检索结果才直接拒答，LOW/NONE 仍交给模型并在 Prompt 中提示低置信；
+  `strict=True`（CLI `--strict` / API `strict`）在 NONE 时不调用模型、直接拒答。覆盖率
+  （coverage）只是诊断字段，判定依据是 BM25 绝对下限（随语料规模缩放）、问题实义词是否在
+  语料、top1-top2 gap。
+- **会话与接口口径**：文档补充 `X-Session-Id` 会话按 id 保存（LRU 上限 64）、同会话并发请求
+  串行、互不串话；不带/空白 id 为匿名单轮请求，不缓存、不保留历史；`/api/search` 无状态，
+  `/api/ask` 才走会话与多轮。WSGI 部署文档补充 `SessionStore` 在进程内存，多 worker 会拆分
+  会话，需要单进程或粘性会话/外置存储；并说明 WSGI 层在读取 POST body 前按 `Content-Length`
+  检查 `MAX_BODY_BYTES`，超限不整包读入内存。
+- **测试覆盖口径**：README 徽章/正文与 `docs/DESIGN.md` 不再写死测试数；覆盖率注明只统计
+  `campus_rag` 包（不含 `main.py`、`scripts/`、`tools/`、`pythonanywhere_wsgi.py`）。README
+  新增「测试与开发验证」小节，给出 unittest 与 pytest 覆盖率命令，并注明 CI 还跑 ruff 与评测脚本。
+- **CI 测试矩阵**：`.github/workflows/ci.yml` 改为 Python 3.10 与 3.12 矩阵；修正 PDF 测试
+  skip 数量注释（不再写死 3 个）。
+- **部署自检命令**：`docs/DEPLOY_CLOUD.md` 两处 `/api/search?...&top_k=3` 改为实际支持的 `k=3`。
+- **非目标列表**：修正 `docs/DESIGN.md` 非目标列表，删掉与已实现 4.9 节矛盾的「多轮对话」条目
+  （v0.8.2 条目曾误记为已删除，实际本次才清理）。
 
 ## v0.8.2 (2026-12-15)
 
@@ -17,9 +59,10 @@
   `{"strict": true}` 与查询参数 `?strict=1`；`ConversationalRAG.ask` 用能力探测透传，
   不支持该参数的最小 pipeline 仍可照常接入。
 - **文档口径统一**：README 徽章与正文的测试数改成 418，版本改成 v0.8.2；
-  `docs/DESIGN.md` 的「395 个用例」改成 418，并删掉「不做多轮对话」这条与实现矛盾的非目标。
+  `docs/DESIGN.md` 的「395 个用例」改成 418。
 
-测试 418 → 435，语句 1560/1560、分支 478/478，覆盖率仍为 100%。
+测试 418 → 435，语句 1560/1560、分支 478/478，`campus_rag` 包覆盖率仍为 100%
+（该数字为当次记录；后续修复新增用例后以最终实测为准）。
 
 ## v0.8.1 (2026-12-15)
 

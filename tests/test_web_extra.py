@@ -58,6 +58,19 @@ class ErrorPipeline:
         raise LLMError("接口返回 401")
 
 
+class BlockingPipeline:
+    """在 answer 里阻塞，用来制造"会话正在处理请求"的状态。"""
+
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def answer(self, question, top_k=3, history=None):
+        self.started.set()
+        self.release.wait(timeout=10)
+        return RAGAnswer(answer="ok [1]。", sources=[sample_source()], citations=(1,))
+
+
 class ExpandingPipeline:
     """engine 带 expand 和 last_resolved，用来覆盖响应里的两个可选字段。"""
 
@@ -142,10 +155,56 @@ class SessionStoreTest(unittest.TestCase):
         first = self.store.get("abc")
         self.assertIs(self.store.get("abc"), first)
 
-    def test_missing_header_falls_back_to_one_anonymous_session(self):
+    def test_missing_header_returns_isolated_one_shot_sessions(self):
+        """匿名请求各自独立：不缓存、不共享历史，每次都是新的一次性会话。"""
         first = self.store.get(None)
-        self.assertIs(self.store.get(""), first)
-        self.assertIs(self.store.get("   "), first)
+        second = self.store.get("")
+        third = self.store.get("   ")
+        self.assertIsNot(first, second)
+        self.assertIsNot(second, third)
+        self.assertEqual(first.max_turns, 0)
+        self.assertEqual(second.max_turns, 0)
+        self.assertEqual(third.max_turns, 0)
+        self.assertEqual(len(self.store), 0)
+
+    def test_anonymous_conversation_does_not_record_history(self):
+        conversation = self.store.get(None)
+        conversation.ask("第一个问题")
+        self.assertEqual(conversation.history, [])
+
+    def test_busy_session_is_not_evicted(self):
+        pipeline = BlockingPipeline()
+        store = SessionStore(pipeline, max_sessions=2)
+        first = store.get("a")
+        worker = threading.Thread(target=first.ask, args=("问题",))
+        worker.start()
+        try:
+            self.assertTrue(pipeline.started.wait(timeout=5))
+            store.get("b")
+            store.get("c")
+            self.assertIs(store.get("a"), first)
+            self.assertNotIn("b", store._conversations)
+            self.assertIn("c", store._conversations)
+            self.assertEqual(len(store), 2)
+        finally:
+            pipeline.release.set()
+            worker.join(timeout=5)
+
+    def test_all_busy_sessions_temporarily_exceed_limit(self):
+        pipeline = BlockingPipeline()
+        store = SessionStore(pipeline, max_sessions=1)
+        first = store.get("a")
+        worker = threading.Thread(target=first.ask, args=("问题",))
+        worker.start()
+        try:
+            self.assertTrue(pipeline.started.wait(timeout=5))
+            store.get("b")
+            # 唯一的旧会话正在处理，宁可不淘汰也不丢它的历史
+            self.assertEqual(len(store), 2)
+            self.assertIs(store.get("a"), first)
+        finally:
+            pipeline.release.set()
+            worker.join(timeout=5)
 
     def test_lru_eviction_keeps_most_recent(self):
         self.store.get("a")
@@ -262,9 +321,23 @@ class HandlerErrorPathTest(unittest.TestCase):
         self.assertEqual(len(json.loads(body)["results"]), 1)
 
     def test_huge_k_is_capped(self):
-        status, body = request(self.plain_port, "/api/search?q=奖学金&k=999")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "big.txt").write_text(
+                "\n\n".join(f"第{i}条规定：奖学金申请需要成绩优良。" for i in range(20)),
+                encoding="utf-8",
+            )
+            engine = SearchEngine(root, chunk_size=20, overlap=0)
+            self.assertGreater(len(engine.chunks), 10)
+            server = start_server(engine, None)
+            port = server.server_address[1]
+            try:
+                status, body = request(port, "/api/search?q=奖学金&k=999")
+            finally:
+                server.shutdown()
+                server.server_close()
         self.assertEqual(status, 200)
-        self.assertLessEqual(len(json.loads(body)["results"]), 10)
+        self.assertEqual(len(json.loads(body)["results"]), 10)
 
     def test_search_reports_confidence(self):
         status, body = request(self.plain_port, "/api/search?q=奖学金")
@@ -353,11 +426,38 @@ class HandlerErrorPathTest(unittest.TestCase):
             "/api/ask",
             method="POST",
             payload={"question": "奖学金"},
+            headers={SESSION_HEADER: "expanding"},
         )
         payload = json.loads(body)
         self.assertEqual(status, 200)
         self.assertIn("turns", payload)
         self.assertEqual(payload["turns"], 1)
+
+    def test_anonymous_requests_are_single_turn(self):
+        """匿名请求不能共享多轮历史：每次 turns 都是 0，也不带历史给模型。"""
+        pipeline = HistoryPipeline()
+        server = start_server(self.engine, pipeline)
+        port = server.server_address[1]
+        try:
+            first = request(
+                port,
+                "/api/ask",
+                method="POST",
+                payload={"question": "第一问"},
+            )
+            second = request(
+                port,
+                "/api/ask",
+                method="POST",
+                payload={"question": "第二问"},
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(json.loads(first[1])["turns"], 0)
+        self.assertEqual(json.loads(second[1])["turns"], 0)
+        # 匿名请求传给模型的历史必须都是空的
+        self.assertEqual(pipeline.seen, [[], []])
 
     def test_ask_unchanged_expansion_is_not_reported(self):
         """/api/ask 里 expand 可调用但改写结果与问题相同时，不能写入 expanded_query。

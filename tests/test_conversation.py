@@ -199,17 +199,28 @@ class ConversationalRAGTest(unittest.TestCase):
     def test_history_trimmed_to_max_turns(self):
         for question in ("请假三天谁批", "奖学金多少钱", "请假三天谁批"):
             self.conv.ask(question, top_k=1)
-        self.assertLessEqual(len(self.conv.history), 2)
+        self.assertEqual(len(self.conv.history), 2)
 
     def test_history_size_bounded(self):
         for _ in range(6):
             self.conv.ask("请假三天谁批", top_k=1)
-        self.assertLessEqual(len(self.conv.history), 2)
+        self.assertEqual(len(self.conv.history), 2)
 
     def test_reset_clears_history(self):
         self.conv.ask("请假三天谁批", top_k=1)
         self.conv.reset()
         self.assertEqual(self.conv.history, [])
+
+    def test_reset_clears_engine_context(self):
+        """reset 不能只清 history：检索侧的追问上文也必须清空。"""
+        engine = self.conv.pipeline.engine
+        self.conv.ask("请假三天谁批", top_k=1)
+        self.conv.ask("那一周以上呢", top_k=1)
+        self.assertIsNotNone(engine.previous_question)
+        self.conv.reset()
+        self.assertIsNone(engine.previous_question)
+        self.assertIsNone(engine.last_resolved)
+        self.assertIsNone(engine.last_query)
 
 
 class MinimalPipeline:
@@ -232,6 +243,12 @@ class CompatibilityTest(unittest.TestCase):
         conv = ConversationalRAG(MinimalPipeline())
         answer = conv.ask("问题")
         self.assertEqual(answer.answer, "答")
+        self.assertEqual(conv.history, [])
+
+    def test_reset_without_engine_is_safe(self):
+        """最小 pipeline 没有 engine/reset，reset 不能崩。"""
+        conv = ConversationalRAG(MinimalPipeline())
+        conv.reset()
         self.assertEqual(conv.history, [])
 
     def test_pipeline_without_answer_attribute_is_unsupported(self):
@@ -302,7 +319,7 @@ class HistoryLimitTest(unittest.TestCase):
         """
         conv = self.make_conv(0)
         conv.ask("请假三天谁批")
-        self.assertEqual(len(conv.history), 1)
+        self.assertEqual(len(conv.history), 0)
         self.assertEqual(conv._recent_history(), [])
 
     def test_char_limit_drops_oldest_entries(self):

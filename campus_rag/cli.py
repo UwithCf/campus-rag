@@ -99,7 +99,9 @@ def print_results(
     terms = expansion_terms(engine, question)
     results = engine.search(question, top_k=top_k)
     mode_label, score_label = describe_mode(getattr(engine, "mode", "bm25"))
-    report = _assess(engine, question, top_k)
+    # 置信度必须基于本轮实际检索使用的查询；追问补全后再评估才不会被误拒。
+    actual = getattr(engine, "last_query", None) or question
+    report = _assess(engine, actual, top_k)
     resolved = getattr(engine, "last_resolved", None)
     if json_output:
         payload = {

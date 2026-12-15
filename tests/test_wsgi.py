@@ -176,6 +176,29 @@ class WSGIAdapterTest(unittest.TestCase):
         self.assertEqual(status, "400 Bad Request")
         self.assertIn("请求体无效", json.loads(body)["error"])
 
+    def test_oversized_body_is_rejected_before_reading(self):
+        """Content-Length 超限时 WSGI 层不能先读入内存。"""
+
+        class GuardStream(io.BytesIO):
+            def read(self, *args):
+                raise AssertionError("超限请求体不应被读取")
+
+        environ = {}
+        setup_testing_defaults(environ)
+        environ["REQUEST_METHOD"] = "POST"
+        environ["PATH_INFO"] = "/api/ask"
+        environ["CONTENT_TYPE"] = "application/json"
+        environ["CONTENT_LENGTH"] = str(wsgi.MAX_BODY_BYTES + 1)
+        environ["wsgi.input"] = GuardStream(b"x" * 10)
+        captured = {}
+
+        def start_response(status, response_headers):
+            captured["status"] = status
+
+        payload = b"".join(self.llm_app(environ, start_response))
+        self.assertEqual(captured["status"], "400 Bad Request")
+        self.assertIn("请求体无效", json.loads(payload)["error"])
+
     def test_internal_error_is_masked(self):
         status, headers, body = call(self.broken_app, path="/api/search?q=奖学金")
         self.assertEqual(status, "500 Internal Server Error")

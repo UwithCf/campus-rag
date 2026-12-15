@@ -19,7 +19,7 @@ from .hybrid import HybridSearchEngine
 from .llm import LLMClient, LLMConfig
 from .query import ConversationalSearchEngine, ExpandedSearchEngine
 from .rag import RAGPipeline
-from .web import make_handler
+from .web import MAX_BODY_BYTES, make_handler
 
 # PythonAnywhere 加载 WSGI 时工作目录不一定是仓库根，显式补 sys.path。
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -82,7 +82,10 @@ def _make_wsgi_handler(handler_cls):
             except ValueError:
                 length = 0
             stream = environ.get("wsgi.input")
-            if method == "POST" and length > 0 and stream is not None:
+            # 必须在 web.py 校验 Content-Length 之前就限制读取量：否则 WSGI
+            # 层会先按声明的长度把超大请求体整个读进内存，64KB 上限形同虚设。
+            # 超限时不读取，交给 web.py 返回统一的 400。
+            if method == "POST" and 0 < length <= MAX_BODY_BYTES and stream is not None:
                 self.rfile = io.BytesIO(stream.read(length))
             else:
                 self.rfile = io.BytesIO(b"")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import inspect
 import re
+import threading
 from dataclasses import dataclass
 
 from .bm25 import SearchResult
@@ -70,7 +71,10 @@ def build_messages(
     blocks = []
     for index, result in enumerate(results, start=1):
         source = html.escape(result.source, quote=True)
-        blocks.append(f'<doc id="{index}" source="{source}">\n{result.text}\n</doc>')
+        # 资料正文也可能包含 </doc> 之类的边界标记；转义后模型仍能读懂原文，
+        # 但无法用伪造的闭合标签跳出资料块注入指令。
+        text = html.escape(result.text, quote=False)
+        blocks.append(f'<doc id="{index}" source="{source}">\n{text}\n</doc>')
     context = "\n\n".join(blocks)
     user = f"资料：\n{context}\n\n问题：{question}"
     if low_confidence:
@@ -124,6 +128,9 @@ class RAGPipeline:
         - ``strict=True``（严格）：置信度为 NONE 时不调用大模型，直接拒答。
           适合内网、对编造零容忍、且愿意接受误拒的场景。
         """
+        # 先按当前会话上下文算出本轮实际检索的问题；``search`` 内部会用
+        # 同一份上文做同样的补全，因此置信度评估与检索看到的是一致的查询。
+        resolved = self._resolve_question(question)
         results = self.engine.search(question, top_k=top_k)
         if not results:
             return RAGAnswer(
@@ -133,7 +140,7 @@ class RAGPipeline:
                 refused=True,
             )
 
-        report = self._confidence(question, top_k)
+        report = self._confidence(resolved, top_k)
         if strict and report.level is Confidence.NONE:
             return RAGAnswer(
                 answer=NO_ANSWER,
@@ -161,6 +168,13 @@ class RAGPipeline:
     def _confidence(self, question: str, top_k: int) -> ConfidenceReport:
         scores = self.engine.bm25_scores(question, top_k=top_k)
         return assess(question, self.engine.bm25, scores)
+
+    def _resolve_question(self, question: str) -> str:
+        """用会话引擎的 resolve 得到实际查询；普通引擎退回原问题。"""
+        resolve = getattr(self.engine, "resolve", None)
+        if callable(resolve):
+            return resolve(question)
+        return question
 
 
 def _accepts_kwarg(pipeline: object, name: str) -> bool:
@@ -207,6 +221,14 @@ class ConversationalRAG:
         self.history: list[tuple[str, str]] = []
         self._supports_history = _accepts_history(pipeline)
         self._supports_strict = _accepts_strict(pipeline)
+        # 同一会话的 ask / reset 必须串行，否则 history 与引擎上下文会串话。
+        self._lock = threading.RLock()
+        self._active = 0
+
+    @property
+    def busy(self) -> bool:
+        """是否正有请求在 ask 中；``SessionStore`` 据此跳过 LRU 淘汰。"""
+        return self._active > 0
 
     def ask(self, question: str, top_k: int = 3, strict: bool = False) -> RAGAnswer:
         """提问；拒答的回答不进历史，避免把“无法确定”当作上下文。
@@ -214,16 +236,23 @@ class ConversationalRAG:
         ``strict=True`` 时向支持它的 pipeline 传递硬拒答开关；不支持的
         最小实现退化为默认策略，保持向后兼容。
         """
-        kwargs: dict[str, object] = {"top_k": top_k}
-        if self._supports_history:
-            kwargs["history"] = self._recent_history()
-        if strict and self._supports_strict:
-            kwargs["strict"] = True
-        answer = self.pipeline.answer(question, **kwargs)
-        if not answer.refused and self._supports_history:
-            self.history.append((question.strip(), answer.answer.strip()))
-            self._trim()
-        return answer
+        with self._lock:
+            self._active += 1
+            try:
+                kwargs: dict[str, object] = {"top_k": top_k}
+                if self._supports_history:
+                    kwargs["history"] = self._recent_history()
+                if strict and self._supports_strict:
+                    kwargs["strict"] = True
+                answer = self.pipeline.answer(question, **kwargs)
+                # max_turns=0 表示一次性单轮会话：既不传历史，也完全不记录，
+                # 避免匿名请求共享的会话对象里留下上下文。
+                if not answer.refused and self._supports_history and self.max_turns > 0:
+                    self.history.append((question.strip(), answer.answer.strip()))
+                    self._trim()
+                return answer
+            finally:
+                self._active -= 1
 
     def _recent_history(self) -> list[tuple[str, str]]:
         if self.max_turns <= 0:
@@ -231,9 +260,8 @@ class ConversationalRAG:
         return self.history[-self.max_turns :]
 
     def _trim(self) -> None:
-        """按轮数和总字数双重限制裁剪历史。"""
-        if self.max_turns:
-            self.history = self.history[-self.max_turns :]
+        """按轮数和总字数双重限制裁剪历史（仅在 max_turns > 0 时调用）。"""
+        self.history = self.history[-self.max_turns :]
         while self.history and self._history_size() > self.MAX_HISTORY_CHARS:
             self.history.pop(0)
 
@@ -242,4 +270,11 @@ class ConversationalRAG:
 
     def reset(self) -> None:
         """开始新对话。"""
-        self.history.clear()
+        with self._lock:
+            self.history.clear()
+            # 会话历史只是生成侧上下文；检索侧的 previous_question /
+            # last_resolved 也必须一起清空，否则“新话题”仍会继承上一轮话题。
+            engine = getattr(self.pipeline, "engine", None)
+            reset = getattr(engine, "reset", None)
+            if callable(reset):
+                reset()

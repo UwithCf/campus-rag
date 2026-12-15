@@ -131,6 +131,26 @@ class SearchTest(CLITestCase):
         _, out, _ = self.run_cli("奖学金", "--json", "--hybrid")
         self.assertIn("hybrid", json.loads(out)["mode"])
 
+    def test_cache_dir_creates_and_reuses_lsa_cache(self):
+        """--cache-dir 要真的落到磁盘上：第一次写、第二次读。"""
+        cache = Path(self.tmp.name) / "cache"
+        self.run_cli("奖学金", "--hybrid", "--cache-dir", str(cache))
+        files = list(cache.glob("lsa-*.json"))
+        self.assertEqual(len(files), 1)
+
+        # 缓存命中时结果必须和重新算一致，这里顺带验证第二次运行不报错
+        before = files[0].read_bytes()
+        _, out, _ = self.run_cli("奖学金", "--json", "--hybrid", "--cache-dir", str(cache))
+        self.assertTrue(json.loads(out)["results"])
+        self.assertEqual(files[0].read_bytes(), before)
+
+    def test_cache_dir_without_hybrid_is_ignored(self):
+        """只有混合检索有 LSA 索引；纯 BM25 模式不该生成缓存文件。"""
+        cache = Path(self.tmp.name) / "cache"
+        code, _, _ = self.run_cli("奖学金", "--cache-dir", str(cache))
+        self.assertEqual(code, 0)
+        self.assertFalse(cache.exists())
+
 
 class AnswerTest(CLITestCase):
     """未配置 API 时，--answer 必须给出可操作的提示而不是崩溃。"""

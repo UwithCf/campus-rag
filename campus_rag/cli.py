@@ -39,6 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--answer", action="store_true", help="调用大模型生成带引用的回答")
     parser.add_argument("--hybrid", action="store_true", help="启用 BM25 + LSA 混合检索")
     parser.add_argument(
+        "--cache-dir",
+        default=None,
+        help="把 LSA 索引缓存到该目录，重启后直接复用（仅 --hybrid 生效）",
+    )
+    parser.add_argument(
         "--no-expand",
         action="store_true",
         help="关闭查询改写（默认会把“挂科”等口语补成“不及格”等正式表述）",
@@ -255,7 +260,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 
-    engine = HybridSearchEngine(base_engine) if args.hybrid else base_engine
+    engine = (
+        HybridSearchEngine(base_engine, cache_dir=args.cache_dir) if args.hybrid else base_engine
+    )
     if not args.no_expand:
         engine = ExpandedSearchEngine(engine)
     # 最外层加多轮上下文：追问能继承上一轮话题

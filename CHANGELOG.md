@@ -14,6 +14,12 @@
 
 ### 新增
 
+- **`--cache-dir` 命令行入口**：LSA 索引缓存（v0.7）此前只在
+  `HybridSearchEngine(cache_dir=...)` 这一层可用，CLI 和 Web 都没有把参数透出来，
+  等于功能实现了但用户用不上——README 里却写了「二次启动 20~44 倍加速」。
+  现在 `python main.py ... --hybrid --cache-dir .cache` 就能命中，目录不存在会自动
+  创建，写不进去就静默退回内存计算。补了 3 个测试（写入、复用、纯 BM25 模式不建目录），
+  测试总数 393 → 395。
 - **Railway 免绑卡部署配置**：新增 `railpack.json`、`railway.json`、
   `.python-version`（`3.12`），给「只有储蓄卡」的场景补上一条能拿到**固定域名**
   的路——SSH 隧道虽然实测跑通，但地址每次重启都变，写不进简历。

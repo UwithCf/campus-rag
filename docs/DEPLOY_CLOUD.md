@@ -342,8 +342,9 @@ git push
 确认 Health Check Path 是 `/api/health`（不是 `/`）。
 
 **Q：冷启动太慢？**
-LSA 索引构建约 0.2 秒，主要慢在平台拉起容器。可以加一层磁盘缓存
-（项目已支持：给 `HybridSearchEngine` 传 `cache_dir`）。
+LSA 索引构建约 0.2 秒，主要慢在平台拉起容器。可以加一层磁盘缓存，
+命令里带上 `--cache-dir .cache`（仅 `--hybrid` 生效）；平台临时盘在重启后
+可能被清空，清空了也只是退回复算，不会报错。
 
 **Q：想读 PDF 但没装 pypdf？**
 Build Command 用 `pip install -r requirements-cloud.txt`，

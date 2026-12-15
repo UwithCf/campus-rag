@@ -342,7 +342,7 @@ A：LSA 的检索结果不可复现。词项顺序取自 `Counter` 的迭代，�
 ## 10. 常用命令
 
 ```bash
-# 测试（393 个用例）
+# 测试（395 个用例）
 python -m unittest discover -s tests -v
 
 # 覆盖率（语句 + 分支，当前都是 100%）

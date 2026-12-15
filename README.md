@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-success)
-![Tests](https://img.shields.io/badge/tests-393%20passed-success)
+![Tests](https://img.shields.io/badge/tests-395%20passed-success)
 ![Coverage](https://img.shields.io/badge/coverage-100%25%20branch-brightgreen)
 ![Recall](https://img.shields.io/badge/Recall%405-100%25-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -27,7 +27,7 @@ campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助
 - **置信度拒答**：资料确实答不了时直接说“无法确定”，而不是对着无关内容硬编
 - 接入任意 OpenAI Chat Completions 兼容的大模型，生成带 `[1] [2]` 引用编号的回答
 - 零依赖 Web 界面，检索 / AI 回答双模式，显示耗时、改写与置信度提示
-- 393 个单元测试（语句与分支覆盖率均为 100%）+ 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
+- 395 个单元测试（语句与分支覆盖率均为 100%）+ 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
 - 自带性能基准：28 个片段下混合检索单次查询约 0.17 ms，叠加置信度评估约 0.23 ms
 - LSA 索引可落盘缓存，二次启动 20~44 倍加速（随语料规模提升）
 - **全程零第三方依赖**，clone 下来就能跑
@@ -96,6 +96,9 @@ python main.py "挂科了还能顺利毕业吗" --hybrid --no-expand
 
 # 交互模式：支持追问（“那一周以上呢”），输入 new 换话题，q 退出
 python main.py --hybrid
+
+# 混合检索 + 索引缓存：第二次启动直接读盘，不重算 LSA
+python main.py "挂科了还能顺利毕业吗" --hybrid --cache-dir .cache
 
 # Web 界面（浏览器打开 http://127.0.0.1:8000）
 python main.py --web --hybrid
@@ -205,7 +208,7 @@ campus-rag/
 ├── scripts/
 │   ├── evaluate.py    # 一键跑评测（--hybrid / --expand）
 │   └── benchmark.py   # 一键跑性能基准
-├── tests/             # 393 个单元测试
+├── tests/             # 395 个单元测试
 ├── docs/
 │   ├── ui.jpg         # Web 检索界面截图
 │   ├── ui-ai.jpg      # Web AI 回答截图
@@ -429,6 +432,14 @@ LSA 的矩阵分解是启动时最贵的一步。`--web` 模式每次重启都�
 字段缺失、片段数对不上、目录不可写，都会静默退回重新计算——缓存只是加速手段，不应该
 让服务起不来。这些分支都有对应的单元测试。
 
+入口是 `--cache-dir`，只有 `--hybrid` 才有 LSA 索引可缓存：
+
+```bash
+python main.py "挂科了还能顺利毕业吗" --hybrid --cache-dir .cache
+```
+
+目录不存在会自动创建，写不进去（只读盘、权限不足）就静默退回内存计算，不会让命令失败。
+
 ```bash
 python scripts/benchmark.py --repeats 200
 ```
@@ -513,7 +524,7 @@ powershell -ExecutionPolicy Bypass -File start-public.ps1
 - **置信度拒答**：融合分只反映名次，改用 BM25 绝对分 + 覆盖率组合判定，库内 0 误拒
 - **多轮追问**：追问继承上一轮话题，历史只存用户原话，避免上下文逐轮膨胀
 - 零依赖 Web 界面，显示耗时、改写与置信度提示，快速连点不会串答案
-- 393 个单元测试 + 45 道两套评测，有基线、有消融、有性能数据
+- 395 个单元测试 + 45 道两套评测，有基线、有消融、有性能数据
 - 设计取舍、失败模式和面试讲法记录在 [docs/DESIGN.md](docs/DESIGN.md)
 
 ## 关于示例数据

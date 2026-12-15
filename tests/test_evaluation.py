@@ -190,5 +190,68 @@ class EvaluateScriptReportPolicyTest(unittest.TestCase):
             self.assertIn("Recall@3", text)
 
 
+class EvaluateScriptOutputTest(unittest.TestCase):
+    """`evaluate.py` 的 `--json` 与 `--min-*` 门槛行为。
+
+    这两块是给 CI 和自动化用的：`--json` 要能被 `json.loads` 直接解析，
+    `--min-*` 要在指标不达标时返回非 0——否则「CI 里跑评测」等于只打印
+    了一屏数字，退化不会让流水线变红。
+    """
+
+    REPO = Path(__file__).resolve().parent.parent
+    SCRIPT = REPO / "scripts" / "evaluate.py"
+
+    def run_script(self, *args):
+        cmd = [
+            sys.executable,
+            str(self.SCRIPT),
+            "--data",
+            str(self.REPO / "data"),
+            *args,
+        ]
+        return subprocess.run(
+            cmd,
+            cwd=str(self.REPO),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+
+    def test_json_output_is_parsable(self):
+        proc = self.run_script("--k", "3", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["k"], 3)
+        self.assertIn("metrics", payload)
+        self.assertEqual(set(payload["metrics"]), {"recall", "mrr", "top1", "hit3", "ndcg"})
+        self.assertEqual(len(payload["rows"]), payload["total"])
+        self.assertIn("mode", payload)
+
+    def test_thresholds_pass_returns_zero(self):
+        # 下限全部取 0，任何正常结果都该过；这条守住「不该报错时别报错」。
+        proc = self.run_script("--k", "3", "--min-recall", "0", "--min-ndcg", "0")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("未达标", proc.stderr)
+
+    def test_threshold_failure_returns_nonzero(self):
+        proc = self.run_script("--k", "3", "--min-recall", "1.0", "--min-mrr", "1.0")
+        self.assertEqual(proc.returncode, 1, "MRR 不可能到 1.0，必须返回 1")
+        self.assertIn("未达标", proc.stderr)
+
+    def test_threshold_out_of_range_is_rejected(self):
+        for flag in ("--min-recall", "--min-mrr", "--min-ndcg"):
+            with self.subTest(flag=flag):
+                proc = self.run_script("--k", "3", flag, "1.5")
+                self.assertEqual(proc.returncode, 2, proc.stdout)
+                self.assertIn("必须在 0~1 之间", proc.stderr)
+
+    def test_zero_k_is_rejected(self):
+        proc = self.run_script("--k", "0")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("--k 必须大于 0", proc.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

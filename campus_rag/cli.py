@@ -37,6 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--top-k", type=int, default=3, help="返回片段数量（默认 3）")
     parser.add_argument("--chunk-size", type=int, default=300, help="单个片段长度上限（默认 300）")
     parser.add_argument("--answer", action="store_true", help="调用大模型生成带引用的回答")
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="严格模式（仅 --answer 生效）：库外问题直接拒答，不调用大模型",
+    )
     parser.add_argument("--hybrid", action="store_true", help="启用 BM25 + LSA 混合检索")
     parser.add_argument(
         "--cache-dir",
@@ -147,7 +152,11 @@ def _assess(engine: SearchEngine, question: str, top_k: int):
 
 
 def print_answer(
-    pipeline: RAGPipeline, question: str, top_k: int, json_output: bool = False
+    pipeline: RAGPipeline,
+    question: str,
+    top_k: int,
+    json_output: bool = False,
+    strict: bool = False,
 ) -> int:
     terms = expansion_terms(pipeline.engine, question)
     if not json_output:
@@ -156,7 +165,10 @@ def print_answer(
             print(f"查询改写：{' '.join(terms)}")
         print()
     try:
-        result = pipeline.answer(question, top_k=top_k)
+        if strict:
+            result = pipeline.answer(question, top_k=top_k, strict=True)
+        else:
+            result = pipeline.answer(question, top_k=top_k)
     except LLMError as exc:
         if json_output:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
@@ -295,7 +307,9 @@ def main(argv: list[str] | None = None) -> int:
         if not question:
             print("错误：--answer 需要提供问题。", file=sys.stderr)
             return 2
-        return print_answer(pipeline, question, args.top_k, json_output=args.json)
+        return print_answer(
+            pipeline, question, args.top_k, json_output=args.json, strict=args.strict
+        )
 
     if args.json and not question:
         print(

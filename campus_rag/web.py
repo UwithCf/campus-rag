@@ -30,6 +30,8 @@ MAX_QUESTION_CHARS = 500
 SESSION_HEADER = "X-Session-Id"
 # 最多同时保留多少条会话，超出时淘汰最久未使用的
 MAX_SESSIONS = 64
+# URL 查询参数 / JSON 字段里代表"开启"的 strict 取值
+_STRICT_TRUE = frozenset({"1", "true", "yes", "on"})
 
 
 class SessionStore:
@@ -59,8 +61,13 @@ class SessionStore:
                 self._order.append(key)
                 return existing
 
+            # 每个会话派生独立的 pipeline / engine：ConversationalSearchEngine
+            # 的 previous_question 存在实例上，多线程共享会让 A 的追问拿到
+            # B 的上文。pipeline 没有 fork（测试替身）时退回共享实例。
+            fork_pipeline = getattr(self._pipeline, "fork", None)
+            pipeline = fork_pipeline() if callable(fork_pipeline) else self._pipeline
             conversation = ConversationalRAG(
-                self._pipeline,
+                pipeline,
                 # 不支持 history 的实现不必记录历史，避免白占内存
                 max_turns=3 if self._supports_history else 0,
             )
@@ -272,10 +279,17 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                 )
                 return
 
+            # strict 同时支持 JSON 字段与查询参数；WSGI 入口会把 query 拼到 path
+            query_strict = parse_qs(urlparse(self.path).query).get("strict", [""])[0]
+            strict = (
+                str(payload.get("strict", "")).lower() in _STRICT_TRUE
+                or str(query_strict).lower() in _STRICT_TRUE
+            )
+
             started = time.perf_counter()
             try:
                 conversation = sessions.get(self.headers.get(SESSION_HEADER))
-                answer = conversation.ask(question)
+                answer = conversation.ask(question, strict=strict)
             except LLMError as exc:
                 self._send_json({"error": str(exc)}, status=502)
                 return
@@ -292,12 +306,14 @@ def make_handler(engine: SearchEngine, pipeline: RAGPipeline | None):
                 "elapsed_ms": elapsed_ms,
                 "turns": len(conversation.history),
             }
-            expand = getattr(getattr(pipeline, "engine", None), "expand", None)
+            # 从本会话的 pipeline 读取上下文，不能读共享 pipeline 的引擎状态
+            ask_engine = getattr(conversation.pipeline, "engine", None)
+            expand = getattr(ask_engine, "expand", None)
             if callable(expand):
                 expanded = expand(question)
                 if expanded != question:
                     payload["expanded_query"] = expanded
-            resolved = getattr(getattr(pipeline, "engine", None), "last_resolved", None)
+            resolved = getattr(ask_engine, "last_resolved", None)
             if resolved:
                 payload["resolved_query"] = resolved
             self._send_json(payload)

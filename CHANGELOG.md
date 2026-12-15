@@ -2,6 +2,25 @@
 
 ## 未发布
 
+## v0.8.2 (2026-12-15)
+
+### 修复
+
+- **多轮追问在并发下串话**：`ConversationalSearchEngine` 把上一轮问题存在实例上，而 Web/WSGI
+  的所有会话共用一个引擎；`ThreadingHTTPServer` 下 A 的追问可能拿 B 的上文补全。新增
+  `ConversationalSearchEngine.fork()` / `RAGPipeline.fork()`，由 `SessionStore` 为每个会话
+  派生一条独立流水线（底层索引只读，共享是安全的）。Web 响应里的 `expanded_query` /
+  `resolved_query` 也改为读本会话引擎。新增真实双会话并发回归测试，并把 fork 打桩成
+  返回 self 时该测试会失败，证明它确实能抓到旧缺陷。
+- **`strict` 硬拒答用户触达不到**：`RAGPipeline.answer(strict=True)` 此前没有任何入口能开。
+  现在 CLI 加 `--strict`（仅 `--answer` 生效），Web/WSGI 的 `/api/ask` 同时支持 JSON 字段
+  `{"strict": true}` 与查询参数 `?strict=1`；`ConversationalRAG.ask` 用能力探测透传，
+  不支持该参数的最小 pipeline 仍可照常接入。
+- **文档口径统一**：README 徽章与正文的测试数改成 418，版本改成 v0.8.2；
+  `docs/DESIGN.md` 的「395 个用例」改成 418，并删掉「不做多轮对话」这条与实现矛盾的非目标。
+
+测试 418 → 435，语句 1560/1560、分支 478/478，覆盖率仍为 100%。
+
 ## v0.8.1 (2026-12-15)
 
 - **PythonAnywhere WSGI 适配层**：新增 `campus_rag/wsgi.py` 与仓库根的

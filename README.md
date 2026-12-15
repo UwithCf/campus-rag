@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-success)
-![Tests](https://img.shields.io/badge/tests-400%20passed-success)
+![Tests](https://img.shields.io/badge/tests-418%20passed-success)
 ![Coverage](https://img.shields.io/badge/coverage-100%25%20branch-brightgreen)
 ![Recall](https://img.shields.io/badge/Recall%405-100%25-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -15,7 +15,7 @@
 
 学校的规定散落在学生手册、教务通知和各种 Word 文档里，想查“奖学金要什么条件”“考试作弊怎么处理”，往往要翻半天。
 
-campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助手**。当前 v0.7 已完成完整链路：
+campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助手**。当前 v0.8.2 已完成完整链路：
 
 - 支持 `.txt` / `.md` / `.docx`（全部标准库实现）/ `.pdf`（可选依赖 `pypdf`）
   真接学校文档时：扫描件 PDF 没有文字层，会明确提示需要 OCR 而不是静默失败
@@ -27,7 +27,7 @@ campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助
 - **置信度拒答**：资料确实答不了时直接说“无法确定”，而不是对着无关内容硬编
 - 接入任意 OpenAI Chat Completions 兼容的大模型，生成带 `[1] [2]` 引用编号的回答
 - 零依赖 Web 界面，检索 / AI 回答双模式，显示耗时、改写与置信度提示
-- 400 个单元测试（语句与分支覆盖率均为 100%）+ 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
+- 418 个单元测试（语句与分支覆盖率均为 100%）+ 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
 - 自带性能基准：28 个片段下混合检索单次查询约 0.17 ms，叠加置信度评估约 0.23 ms
 - LSA 索引可落盘缓存，二次启动 20~44 倍加速（随语料规模提升）
 - **全程零第三方依赖**，clone 下来就能跑
@@ -208,7 +208,7 @@ campus-rag/
 ├── scripts/
 │   ├── evaluate.py    # 一键跑评测（--hybrid / --expand）
 │   └── benchmark.py   # 一键跑性能基准
-├── tests/             # 400 个单元测试
+├── tests/             # 418 个单元测试
 ├── docs/
 │   ├── ui.jpg         # Web 检索界面截图
 │   ├── ui-ai.jpg      # Web AI 回答截图
@@ -537,7 +537,7 @@ WSGI 适配层）。Railway 也给固定域名且免绑卡，但配置只按构�
 - **置信度拒答**：融合分只反映名次，改用 BM25 绝对分 + 覆盖率组合判定，库内 0 误拒
 - **多轮追问**：追问继承上一轮话题，历史只存用户原话，避免上下文逐轮膨胀
 - 零依赖 Web 界面，显示耗时、改写与置信度提示，快速连点不会串答案
-- 400 个单元测试 + 45 道两套评测，有基线、有消融、有性能数据
+- 418 个单元测试 + 45 道两套评测，有基线、有消融、有性能数据
 - 设计取舍、失败模式和面试讲法记录在 [docs/DESIGN.md](docs/DESIGN.md)
 
 ## 关于示例数据

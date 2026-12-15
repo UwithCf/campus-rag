@@ -209,6 +209,15 @@ class ConversationalSearchEngine:
         self.previous_results: list[SearchResult] = []
         self.last_resolved: str | None = None
 
+    def fork(self) -> ConversationalSearchEngine:
+        """派生一个共享底层索引、但追问状态完全独立的引擎。
+
+        Web 层每个会话持有各自的派生引擎，避免并发用户共用
+        ``previous_question`` / ``last_resolved`` 造成串话。底层引擎
+        只读，因此共享它是安全的；命令行与单测仍可直接使用本实例。
+        """
+        return ConversationalSearchEngine(self.base)
+
     def resolve(self, question: str) -> str:
         """返回实际用于检索的问题（可能是补全后的）。"""
         text = question.strip()

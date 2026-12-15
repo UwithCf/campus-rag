@@ -94,6 +94,18 @@ class RAGPipeline:
         self.engine = engine
         self.llm = llm
 
+    def fork(self) -> RAGPipeline:
+        """派生一条共享模型、但检索上下文独立的新流水线。
+
+        Web 的 ``SessionStore`` 为每个会话调用它，让每个会话持有自己的
+        ``ConversationalSearchEngine``；底层搜索引擎只读、模型客户端无会话
+        状态，复制是安全的。注入的引擎没有 ``fork`` 时（测试替身或自定义
+        实现）退化为共享原引擎，保持向后兼容。
+        """
+        fork_engine = getattr(self.engine, "fork", None)
+        engine = fork_engine() if callable(fork_engine) else self.engine
+        return RAGPipeline(engine, self.llm)
+
     def answer(
         self,
         question: str,
@@ -151,8 +163,8 @@ class RAGPipeline:
         return assess(question, self.engine.bm25, scores)
 
 
-def _accepts_history(pipeline: object) -> bool:
-    """检测 pipeline.answer 是否接受 history 参数。"""
+def _accepts_kwarg(pipeline: object, name: str) -> bool:
+    """检测 pipeline.answer 是否接受指定关键字参数（含 **kwargs）。"""
     answer = getattr(pipeline, "answer", None)
     if not callable(answer):
         return False
@@ -161,9 +173,19 @@ def _accepts_history(pipeline: object) -> bool:
     except (TypeError, ValueError):
         return False
     parameters = signature.parameters
-    if "history" in parameters:
+    if name in parameters:
         return True
     return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+
+
+def _accepts_history(pipeline: object) -> bool:
+    """检测 pipeline.answer 是否接受 history 参数。"""
+    return _accepts_kwarg(pipeline, "history")
+
+
+def _accepts_strict(pipeline: object) -> bool:
+    """检测 pipeline.answer 是否接受 strict 参数。"""
+    return _accepts_kwarg(pipeline, "strict")
 
 
 class ConversationalRAG:
@@ -184,17 +206,20 @@ class ConversationalRAG:
         self.max_turns = max(0, max_turns)
         self.history: list[tuple[str, str]] = []
         self._supports_history = _accepts_history(pipeline)
+        self._supports_strict = _accepts_strict(pipeline)
 
-    def ask(self, question: str, top_k: int = 3) -> RAGAnswer:
-        """提问；拒答的回答不进历史，避免把“无法确定”当作上下文。"""
+    def ask(self, question: str, top_k: int = 3, strict: bool = False) -> RAGAnswer:
+        """提问；拒答的回答不进历史，避免把“无法确定”当作上下文。
+
+        ``strict=True`` 时向支持它的 pipeline 传递硬拒答开关；不支持的
+        最小实现退化为默认策略，保持向后兼容。
+        """
+        kwargs: dict[str, object] = {"top_k": top_k}
         if self._supports_history:
-            answer = self.pipeline.answer(
-                question,
-                top_k=top_k,
-                history=self._recent_history(),
-            )
-        else:
-            answer = self.pipeline.answer(question, top_k=top_k)
+            kwargs["history"] = self._recent_history()
+        if strict and self._supports_strict:
+            kwargs["strict"] = True
+        answer = self.pipeline.answer(question, **kwargs)
         if not answer.refused and self._supports_history:
             self.history.append((question.strip(), answer.answer.strip()))
             self._trim()

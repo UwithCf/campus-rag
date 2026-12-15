@@ -15,7 +15,7 @@ from campus_rag.query import (
     ConversationalSearchEngine,
     is_referential,
 )
-from campus_rag.rag import ConversationalRAG, RAGPipeline, _accepts_history
+from campus_rag.rag import ConversationalRAG, RAGAnswer, RAGPipeline, _accepts_history
 
 
 class IsReferentialTest(unittest.TestCase):
@@ -110,6 +110,22 @@ class ResolveTest(unittest.TestCase):
     def test_no_resolved_marker_for_standalone(self):
         self.engine.search("请假三天谁批", top_k=2)
         self.assertIsNone(self.engine.last_resolved)
+
+    def test_long_previous_question_is_truncated_in_context(self):
+        """上一轮问题超过 40 字时，补全只带前 40 字。
+
+        不加这道闸，用户先贴一大段通知再问"那这个呢"，检索查询会跟着
+        膨胀到几百字，BM25 的分数被无关长文稀释掉。这里直接构造一个长
+        上一轮问题，验证截断真的发生且长度可控。
+        """
+        long_question = "学校关于国家奖学金评审工作的通知" * 4  # 68 字
+        self.assertGreater(len(long_question), 40)
+        self.engine.remember(long_question)
+        resolved = self.engine.resolve("那申请条件呢")
+        self.assertTrue(resolved.startswith("那申请条件呢"))
+        context = resolved[len("那申请条件呢") :].strip()
+        self.assertEqual(len(context), 40)
+        self.assertEqual(context, long_question[:40])
 
 
 class ProxyContractTest(unittest.TestCase):
@@ -217,6 +233,94 @@ class CompatibilityTest(unittest.TestCase):
         answer = conv.ask("问题")
         self.assertEqual(answer.answer, "答")
         self.assertEqual(conv.history, [])
+
+    def test_pipeline_without_answer_attribute_is_unsupported(self):
+        """连 ``answer`` 都没有的对象不能抛异常，只能判为"不支持历史"。
+
+        这不是假想的坏输入：Web 层允许注入任意最小契约对象，写错名字时
+        应该在接线上就退化为单轮，而不是等到第一次提问才 AttributeError。
+        """
+
+        class NoAnswer:
+            pass
+
+        self.assertFalse(_accepts_history(NoAnswer()))
+        self.assertFalse(_accepts_history(object()))
+
+    def test_uninspectable_callable_is_unsupported(self):
+        """``inspect.signature`` 对内置函数会抛错，必须兜住。
+
+        ``type`` 是可调用的内置对象，但没有可读签名——``inspect.signature(type)``
+        抛 ``ValueError: no signature found for builtin <class 'type'>``。
+        如果这里不 catch，接一个 C 扩展实现的 pipeline 就会在构造时崩。
+        """
+
+        class BuiltinAnswer:
+            answer = type  # callable，但没有 Python 层签名
+
+        self.assertFalse(_accepts_history(BuiltinAnswer()))
+
+    def test_var_keyword_pipeline_is_supported(self):
+        """``**kwargs`` 形式的 answer 也吃 history，不能漏判。"""
+
+        class KwargsPipeline:
+            def answer(self, question, **kwargs):
+                return None
+
+        self.assertTrue(_accepts_history(KwargsPipeline()))
+
+
+class HistoryLimitTest(unittest.TestCase):
+    """``max_turns=0`` 表示"完全不记历史"，字数和轮数两条限制都要走对。"""
+
+    def make_conv(self, max_turns, reply="答"):
+        class EchoPipeline:
+            def answer(self, question, top_k=3, history=None):
+                return RAGAnswer(answer=reply, sources=[])
+
+        return ConversationalRAG(EchoPipeline(), max_turns=max_turns)
+
+    def test_zero_turns_never_passes_history(self):
+        """``max_turns=0`` 时 ``_recent_history`` 直接返回空列表。"""
+        seen = []
+
+        class Recording:
+            def answer(self, question, top_k=3, history=None):
+                seen.append(list(history or []))
+                return RAGAnswer(answer="答", sources=[])
+
+        conv = ConversationalRAG(Recording(), max_turns=0)
+        conv.ask("第一问")
+        conv.ask("第二问")
+        self.assertEqual(seen, [[], []])
+
+    def test_zero_turns_keeps_history_list_empty(self):
+        """轮数上限为 0 时，答完也不该往 history 里塞东西。
+
+        ``_trim`` 里 ``if self.max_turns:`` 为假就跳过切片，如果这里不靠
+        其它机制兜住，history 会无限增长却永远不被使用。
+        """
+        conv = self.make_conv(0)
+        conv.ask("请假三天谁批")
+        self.assertEqual(len(conv.history), 1)
+        self.assertEqual(conv._recent_history(), [])
+
+    def test_char_limit_drops_oldest_entries(self):
+        """总字数超过 MAX_HISTORY_CHARS 时从最旧的开始丢。
+
+        轮数上限放得很大，专门让字数这条限制单独生效——否则两条限制
+        混在一起，字数分支永远跑不到。每轮约 10 字，上限 20：第三轮
+        进来时必须丢掉最早的一轮。
+        """
+        conv = self.make_conv(10)
+        conv.MAX_HISTORY_CHARS = 20
+        conv.ask("第一问" * 3)
+        conv.ask("第二问" * 3)
+        conv.ask("第三问" * 3)
+        self.assertLessEqual(conv._history_size(), 20)
+        self.assertTrue(conv.history)
+        self.assertIn("第三问", conv.history[-1][0])
+        self.assertNotIn("第一问", conv.history[0][0])
 
 
 if __name__ == "__main__":

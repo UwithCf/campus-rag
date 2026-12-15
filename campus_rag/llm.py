@@ -88,24 +88,20 @@ class LLMClient:
         429、5xx 和网络错误会重试；4xx（除 408/429）直接失败，避免把
         Key 错误或参数错误也重试一遍。重试次数和退避时间由 LLMConfig 控制。
         """
-        last_error: LLMError | None = None
-        for attempt in range(self.config.max_retries + 1):
+        attempt = 0
+        while True:
             try:
                 return self._chat_once(messages)
             except _RetryableError as exc:
-                last_error = exc.error
                 if attempt >= self.config.max_retries:
-                    break
+                    raise exc.error from exc
                 delay = self.config.retry_backoff * (2**attempt)
                 if exc.retry_after is not None:
                     delay = max(delay, exc.retry_after)
                 # 单次退避有上限，否则服务端给出很长的 Retry-After 时，
                 # 一次请求会把 Web 端拖到分钟级，浏览器早就断开了。
                 time.sleep(min(delay, self.config.retry_max_delay))
-
-        if last_error is None:
-            raise LLMError("大模型调用失败")
-        raise last_error
+                attempt += 1
 
     def _chat_once(self, messages: list[dict[str, str]]) -> str:
         payload = {

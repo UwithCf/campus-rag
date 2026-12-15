@@ -71,8 +71,21 @@ def _merge_headings(paragraphs: list[str]) -> list[str]:
     return merged
 
 
+def _validate_window(size: int, overlap: int) -> None:
+    """校验切片窗口参数。
+
+    ``_chunk_paragraph`` 也可以被单独调用（测试、脚本里直接切一段），
+    所以两个入口共用同一份校验，避免出现"内部函数不设防"的漏洞。
+    """
+    if size <= 0:
+        raise ValueError("size 必须大于 0")
+    if not 0 <= overlap < size:
+        raise ValueError("overlap 必须满足 0 <= overlap < size")
+
+
 def _chunk_paragraph(paragraph: str, size: int, overlap: int) -> list[str]:
     """把单个段落按句子打包成不超过 ``size`` 字的片段。"""
+    _validate_window(size, overlap)
     pieces: list[str] = []
     buffer = ""
 
@@ -83,12 +96,15 @@ def _chunk_paragraph(paragraph: str, size: int, overlap: int) -> list[str]:
                 pieces.append(buffer)
                 buffer = ""
             step = size - overlap
-            for start in range(0, len(sentence), step):
+            last = len(sentence) - size
+            start = 0
+            while True:
                 piece = sentence[start : start + size]
                 if piece.strip():
                     pieces.append(piece.strip())
-                if start + size >= len(sentence):
+                if start >= last:
                     break
+                start += step
             continue
 
         if not buffer:
@@ -118,10 +134,7 @@ def chunk_text(
     先按空行分段、把章节标题并入正文，再在段落内部按句子打包。
     这样一条规定不会被拆到两个片段里，检索结果更完整。
     """
-    if size <= 0:
-        raise ValueError("size 必须大于 0")
-    if not 0 <= overlap < size:
-        raise ValueError("overlap 必须满足 0 <= overlap < size")
+    _validate_window(size, overlap)
 
     text = normalize(text)
     if not text:

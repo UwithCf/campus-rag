@@ -6,3 +6,6 @@ venv/
 .vscode/
 .DS_Store
 demo_output.txt
+.coverage
+coverage.xml
+htmlcov/

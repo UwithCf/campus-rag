@@ -62,6 +62,45 @@
   裸跑不写任何文件、仓库里的 `eval/report.md` 裸跑前后字节不变、显式
   `--report` 才写。此前 `tests/` 完全没覆盖 `scripts/`，这个缺陷才一直没被发现。
 - 176 → 179。
+- **测试从 179 增到 393，语句与分支覆盖率都到 100%**（`pytest --cov=campus_rag
+  --cov-branch`，1432 条语句 / 456 个分支，0 miss、0 partial）。新增
+  `tests/test_chunker.py`、`tests/test_document_extra.py`、
+  `tests/test_evaluation_extra.py`、`tests/test_web_extra.py`，并补齐
+  `test_cli` / `test_confidence` / `test_conversation` / `test_hybrid` /
+  `test_rag` / `test_retrieval` 的边角分支。
+- **删掉了一条会静默 skip 的测试**：`test_lenient_mode_still_calls_llm_with_warning`
+  原来拿"军训多久"去撞 BM25 打分，撞不到就 `skipTest`——skip 掉的测试等于没测。
+  改成把置信度 mock 成 LOW、问题用保证能命中的"奖学金"，让这条断言每次都真跑。
+  现在 `pytest` 输出里没有 skip（此前长期是 `390 passed, 1 skipped`）。
+- 覆盖率基线是**真的 100%**，不是靠 `# pragma: no cover` 遮出来的：没有新增
+  任何 pragma。`app/wsgi.py` 那类部署专用入口不在此仓库，不涉及。
+
+### 修复（内部一致性）
+
+- **`chunker._chunk_paragraph` 的窗口循环改为显式终止条件**：原来用
+  `for start in range(0, len(sentence), step)` + `if start + size >= len(sentence): break`，
+  终止条件依赖 `range` 的步进与循环体内的 `break` 两处配合；现在改成
+  `while True` + `last = len(sentence) - size` + `if start >= last: break`，
+  终止条件只在一处。行为完全等价——用 3000 组随机输入（含换行、全角标点、
+  各种 `size`/`overlap` 组合）对比新旧实现对 `_chunk_paragraph` 与
+  `chunk_text` 各跑一遍，输出**逐字节相同、0 处差异**。
+- **`chunker` 的窗口参数校验抽成 `_validate_window`**：原来只有 `chunk_text`
+  校验 `size`/`overlap`，直接调内部函数 `_chunk_paragraph` 时是不设防的。
+  两个入口现在共用同一份校验。
+- **`confidence.assess` 删掉一段不可达分支**：`unknown and not known` 已经在
+  前面 return 过，后面 `content_unknown and not known` 永远为假。同时把拒答
+  理由改成优先点名"像真词"的未登录词（`content_unknown`），跨词碎片
+  （"我上""能顺"）不再被写进给用户看的理由里。
+- **`llm.LLMClient.chat` 的重试循环改为 `while`**：原来 `for attempt in
+  range(max_retries + 1)` 配合 `last_error` 变量，循环正常走完时还要再判一次
+  `last_error is None` 才能抛错；现在重试耗尽时直接
+  `raise exc.error from exc`，异常链保留原始错误。行为不变（重试次数、退避、
+  `Retry-After` 上限都一样），少一个不可能为 None 的分支。
+- **坏 PDF 不再往 stderr 漏 pypdf 的 WARNING**：pypdf 遇到损坏文件会自己
+  `logging.warning("EOF marker not found")`，而我们随后就抛 `ValueError`
+  把原因带出去了，那一行纯属重复噪声，还会插在 CLI 或测试输出中间像是程序
+  出错。新增 `_quiet_pdf_logs()` 上下文管理器，只在读取期间把 `pypdf`
+  logger 临时降到 `ERROR`，`finally` 里还原原级别，不影响调用方自己的日志配置。
 
 ## v0.7.1 (2026-12-08)
 

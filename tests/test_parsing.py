@@ -1,3 +1,4 @@
+import logging
 import sys
 import tempfile
 import unittest
@@ -127,6 +128,37 @@ class PDFTest(unittest.TestCase):
         self.assertIn("ok.txt", names)
         # 坏文件被记录而不是抛异常
         self.assertTrue(skipped_documents())
+
+    @unittest.skipUnless(pdf_available(), "未安装 pypdf")
+    def test_broken_pdf_does_not_log_noise(self):
+        """坏 PDF 的原因由我们自己抛 ValueError 说明，pypdf 不必再喊一遍。
+
+        pypdf 遇到损坏文件会 `logging.warning("EOF marker not found")`，
+        这行会直接出现在 CLI 和测试输出里，看起来像程序出错。读取期间
+        应该被压掉，读完还要把 logger 级别还原，不能污染调用方配置。
+        """
+        path = self.root / "broken.pdf"
+        path.write_bytes(b"%PDF-1.4\nnot really a pdf")
+
+        with self.assertNoLogs("pypdf", level="WARNING"), self.assertRaises(ValueError):
+            _read_pdf(path)
+
+        # 只在读取期间降级，退出后必须还原（默认 NOTSET）
+        self.assertEqual(logging.getLogger("pypdf").level, logging.NOTSET)
+
+    @unittest.skipUnless(pdf_available(), "未安装 pypdf")
+    def test_broken_pdf_restores_caller_log_level(self):
+        """调用方自己调过 pypdf 的日志级别，读完不能被我们改成别的值。"""
+        logger = logging.getLogger("pypdf")
+        logger.setLevel(logging.DEBUG)
+        self.addCleanup(logger.setLevel, logging.NOTSET)
+
+        path = self.root / "broken.pdf"
+        path.write_bytes(b"%PDF-1.4\nnot really a pdf")
+        with self.assertRaises(ValueError):
+            _read_pdf(path)
+
+        self.assertEqual(logger.level, logging.DEBUG)
 
     @unittest.skipUnless(pdf_available(), "未安装 pypdf")
     def test_blank_pdf_reports_ocr_hint(self):

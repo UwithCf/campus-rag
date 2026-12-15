@@ -8,16 +8,22 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from campus_rag.bm25 import BM25, tokenize
 from campus_rag.confidence import (
     MIN_COVERAGE,
+    MIN_GAP,
     Confidence,
+    ConfidenceReport,
     _content_bigrams,
+    _looks_like_content_word,
     _score_floor,
     assess,
+    assess_results,
 )
 from campus_rag.engine import SearchEngine
+from campus_rag.rag import RAGPipeline
 
 
 def make_index(texts: list[str]) -> BM25:
@@ -57,6 +63,69 @@ class ScoreFloorTest(unittest.TestCase):
 
     def test_large_corpus_uses_base_floor(self):
         self.assertEqual(_score_floor(1000), _score_floor(200))
+
+
+class ConfidenceLabelTest(unittest.TestCase):
+    def test_every_level_has_a_chinese_label(self):
+        """三个等级都要有中文标签——界面直接展示它，缺一个就是 KeyError。
+
+        用 ``dict`` 查表而不是 ``if/elif``，漏写一个分支不会在 import 时报错，
+        只会在真的出现那个等级时崩在用户面前，所以这里逐个点名。
+        """
+        self.assertEqual(Confidence.HIGH.label, "资料充分")
+        self.assertEqual(Confidence.LOW.label, "资料可能不足")
+        self.assertEqual(Confidence.NONE.label, "资料不足")
+
+    def test_labels_are_distinct(self):
+        labels = {level.label for level in Confidence}
+        self.assertEqual(len(labels), len(list(Confidence)))
+
+
+class ContentWordShapeTest(unittest.TestCase):
+    def test_long_token_is_not_a_content_word(self):
+        """只判二字词：三字以上的未登录串更可能是拼接产物或专名。"""
+        self.assertFalse(_looks_like_content_word("三字词"))
+        self.assertFalse(_looks_like_content_word("我"))
+        self.assertFalse(_looks_like_content_word(""))
+
+    def test_two_char_token_without_fragment_char_is_kept(self):
+        self.assertTrue(_looks_like_content_word("请假"))
+
+    def test_two_char_token_with_fragment_char_is_dropped(self):
+        self.assertFalse(_looks_like_content_word("我上"))
+
+
+class ScoreFloorTestBoundary(unittest.TestCase):
+    """绝对分数下限必须真的能拦下"字面命中但明显不相关"的检索。"""
+
+    def setUp(self):
+        self.index = make_index(
+            [
+                "补考仍不及格的学生应当重修该课程，重修需要缴费。",
+                "宿舍严禁使用大功率电器，不得私拉电线。",
+                "学生请假三天以内由辅导员批准，一周以上由学生处批准。",
+                "国家奖学金按综合素质测评排名评定，每年8000元。",
+                "申请国家助学金须提交家庭经济困难证明。",
+            ]
+        )
+
+    def test_score_below_floor_is_none(self):
+        """分数低于下限时直接判"资料不足"，哪怕问题里的词确实在库里。
+
+        这条分支最容易漏：正常检索出来的分数总是高于下限，只有语料极小、
+        或调用方传进来的分数异常低时才会走到这里。用 0.5 分喂进去，
+        此时语料规模 5 对应的下限是 1.0。
+        """
+        report = assess("请假三天谁批", self.index, [0.5])
+        self.assertIs(report.level, Confidence.NONE)
+        self.assertIn("低于下限", report.reason)
+        self.assertAlmostEqual(report.score, 0.5)
+
+    def test_score_just_at_floor_is_not_none_for_that_reason(self):
+        """等于下限时不走"过低"分支（边界落在通过那一侧）。"""
+        floor = _score_floor(self.index.corpus_size)
+        report = assess("请假三天谁批", self.index, [floor, floor - 0.1])
+        self.assertNotIn("低于下限", report.reason)
 
 
 class AssessTest(unittest.TestCase):
@@ -132,6 +201,45 @@ class AssessTest(unittest.TestCase):
         """阈值是调参结果，写成常量便于复核，不该散落在代码里。"""
         self.assertGreater(MIN_COVERAGE, 0)
         self.assertLess(MIN_COVERAGE, 1)
+
+    def test_small_gap_is_low_not_high(self):
+        """分差小于 MIN_GAP 说明只是擦边命中，不能报"资料充分"。
+
+        这里直接把两个几乎一样的分数喂进去，绕开检索器——否则测的
+        是 BM25 的打分行为，而不是这条判定本身。
+        """
+        top = 10.0
+        report = assess("请假三天谁批", self.index, [top, top - MIN_GAP / 2])
+        self.assertIs(report.level, Confidence.LOW)
+        self.assertLess(report.gap, MIN_GAP)
+        self.assertIn("分差", report.reason)
+
+    def test_gap_at_threshold_is_not_low(self):
+        """边界值要落在"不算低"那一侧：等于 MIN_GAP 时不触发分差过小的判定。"""
+        top = 10.0
+        report = assess("请假三天谁批", self.index, [top, top - MIN_GAP])
+        self.assertIsNot(report.level, Confidence.NONE)
+        if report.level is Confidence.LOW:
+            self.assertNotIn("分差", report.reason)
+
+    def test_assess_results_matches_assess(self):
+        """``assess_results`` 只是 ``assess`` 的便捷入口，结论必须一致。
+
+        它的存在是为了让调用方不必自己把分数列表拷一遍；如果哪天它被
+        改成别的口径（例如自动排序），这里会立刻炸出来。
+        """
+        scores = self.score("请假三天谁批")
+        self.assertEqual(
+            assess_results("请假三天谁批", self.index, scores),
+            assess("请假三天谁批", self.index, scores),
+        )
+
+    def test_assess_results_copies_input(self):
+        """传进去的列表不能被就地改动（调用方可能还要用它）。"""
+        scores = [10.0, 9.0, 8.0]
+        snapshot = list(scores)
+        assess_results("请假三天谁批", self.index, scores)
+        self.assertEqual(scores, snapshot)
 
 
 class EngineIntegrationTest(unittest.TestCase):
@@ -257,8 +365,6 @@ class StrictModeTest(unittest.TestCase):
     """NONE 的用法分两档：默认宽松（交给模型），strict 才硬拒。"""
 
     def setUp(self):
-        from campus_rag.rag import RAGPipeline
-
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         (root / "a.txt").write_text(
@@ -273,15 +379,34 @@ class StrictModeTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_lenient_mode_still_calls_llm_with_warning(self):
-        """默认模式下低置信度不硬拦，但要在 Prompt 里提示。"""
-        answer = self.pipeline.answer("军训多久", top_k=2)
-        if answer.refused:
-            self.skipTest("该问题在本语料下没有检索结果，走的是空结果分支")
+        """默认模式下低置信度不硬拦，但要在 Prompt 里提示。
+
+        两件事必须同时成立才测得到这条分支：① 问题能检索到片段（否则走
+        ``if not results`` 的空结果分支，直接拒答）；② 置信度是 LOW。
+        所以问题用"奖学金"保证有结果，置信度用 mock 钉死——不靠 BM25 在
+        小语料上的打分去撞，避免测试随分词细节漂移。
+        """
+        with mock.patch.object(
+            RAGPipeline,
+            "_confidence",
+            return_value=ConfidenceReport(
+                level=Confidence.LOW, score=1.2, coverage=0.3, gap=0.1, reason="分差偏低"
+            ),
+        ):
+            answer = self.pipeline.answer("奖学金", top_k=2)
+        self.assertFalse(answer.refused)
         self.assertTrue(self.llm.calls, "应当调用大模型")
         self.assertIn("相关度偏低", self.llm.calls[-1][-1]["content"])
 
     def test_strict_mode_refuses_none(self):
-        answer = self.pipeline.answer("军训多久", top_k=2, strict=True)
+        with mock.patch.object(
+            RAGPipeline,
+            "_confidence",
+            return_value=ConfidenceReport(
+                level=Confidence.NONE, score=0.4, coverage=0.0, gap=0.0, reason="不在资料范围内"
+            ),
+        ):
+            answer = self.pipeline.answer("奖学金", top_k=2, strict=True)
         self.assertTrue(answer.refused)
         self.assertEqual(self.llm.calls, [])
 

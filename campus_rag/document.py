@@ -9,7 +9,10 @@ PDF 需要额外的解析库，因此做成**可选依赖**：装了 ``pypdf`` �
 
 from __future__ import annotations
 
+import logging
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
@@ -71,6 +74,27 @@ def _read_docx(path: Path) -> str:
     return "\n\n".join(paragraphs)
 
 
+_PDF_LOGGER = "pypdf"
+
+
+@contextmanager
+def _quiet_pdf_logs() -> Iterator[None]:
+    """临时压掉 pypdf 自己的 WARNING。
+
+    坏 PDF 我们已经抛 ``ValueError`` 把原因带出去了，pypdf 内部再往 stderr
+    打一行「EOF marker not found」属于重复噪声，而且会插在 CLI 或测试输出
+    中间，看起来像是程序出错。这里只在读取期间降级，读完立刻还原，
+    不影响调用方自己对 pypdf 日志的配置。
+    """
+    logger = logging.getLogger(_PDF_LOGGER)
+    previous = logger.level
+    logger.setLevel(logging.ERROR)
+    try:
+        yield
+    finally:
+        logger.setLevel(previous)
+
+
 def _read_pdf(path: Path) -> str:
     """用 pypdf 抽取 PDF 文本。
 
@@ -82,18 +106,19 @@ def _read_pdf(path: Path) -> str:
     except ImportError as exc:
         raise PDFUnavailableError(PDF_HINT) from exc
 
-    try:
-        reader = PdfReader(str(path))
-    except Exception as exc:  # pypdf 的异常类型不统一，统一包一层
-        raise ValueError(f"无法解析 PDF：{path.name}（{exc}）") from exc
-
-    pages: list[str] = []
-    for page in reader.pages:
+    with _quiet_pdf_logs():
         try:
-            pages.append(page.extract_text() or "")
-        except Exception:
-            # 单页失败不影响其它页
-            pages.append("")
+            reader = PdfReader(str(path))
+        except Exception as exc:  # pypdf 的异常类型不统一，统一包一层
+            raise ValueError(f"无法解析 PDF：{path.name}（{exc}）") from exc
+
+        pages: list[str] = []
+        for page in reader.pages:
+            try:
+                pages.append(page.extract_text() or "")
+            except Exception:
+                # 单页失败不影响其它页
+                pages.append("")
     return "\n\n".join(page.strip() for page in pages if page.strip())
 
 

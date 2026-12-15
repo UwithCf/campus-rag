@@ -232,14 +232,16 @@ def assess(
             reason=f"最高分 {top:.2f} 低于下限 {floor:.2f}，命中词项过少",
         )
 
-    # 有实义词、但一个都不在语料里：多半问的是资料外的事
+    # 有实义词、但一个都不在语料里：多半问的是资料外的事。
+    # 报错里优先点名"像真词"的那几个，跨词碎片报出来没有意义。
     if unknown and not known:
+        names = content_unknown or unknown
         return ConfidenceReport(
             level=Confidence.NONE,
             score=top,
             coverage=coverage,
             gap=gap,
-            reason="问题中的实义词都不在资料里",
+            reason=f"问题中的「{'、'.join(names[:2])}」等实义词都不在资料里",
         )
 
     # 分差过小说明只是擦边命中
@@ -250,18 +252,6 @@ def assess(
             coverage=coverage,
             gap=gap,
             reason=f"分差 {gap:.2f} 偏低，命中内容与问题可能不对应",
-        )
-
-    # 有未登录的实义真词、且**一个命中的实义词都没有**：完全答不上来。
-    # 门槛刻意设得很高：词面信号无法可靠区分库内库外，判 NONE 只在
-    # "确实没有任何实义词落在语料里"时才下，避免误伤真实提问。
-    if content_unknown and not known:
-        return ConfidenceReport(
-            level=Confidence.NONE,
-            score=top,
-            coverage=coverage,
-            gap=gap,
-            reason=f"问题中的「{'、'.join(content_unknown[:2])}」等实义词都不在资料里",
         )
 
     return ConfidenceReport(

@@ -342,8 +342,12 @@ A：LSA 的检索结果不可复现。词项顺序取自 `Counter` 的迭代，�
 ## 10. 常用命令
 
 ```bash
-# 测试
+# 测试（393 个用例）
 python -m unittest discover -s tests -v
+
+# 覆盖率（语句 + 分支，当前都是 100%）
+python -m pytest -q --cov=campus_rag --cov-branch --cov-report=term-missing
+# 需要装：pip install pytest pytest-cov
 
 # 评测
 python scripts/evaluate.py --k 5 --report eval/report.md

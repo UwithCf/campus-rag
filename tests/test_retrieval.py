@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from campus_rag.bm25 import BM25, tokenize
 from campus_rag.engine import SearchEngine
@@ -34,6 +35,25 @@ class BM25Test(unittest.TestCase):
         self.assertEqual(top[0][0], 2)
 
 
+class BM25GuardTest(unittest.TestCase):
+    """BM25 的两道入口校验。
+
+    这两条分支平时走不到（上层总会先过滤空文档），但一旦触发就是
+    ``ZeroDivisionError`` 或静默返回全零分——后者更糟：检索"成功"了，
+    只是永远返回空结果，看起来像"资料里没有"。所以显式报错。
+    """
+
+    def test_empty_corpus_is_rejected(self):
+        with self.assertRaises(ValueError) as ctx:
+            BM25([])
+        self.assertIn("语料不能为空", str(ctx.exception))
+
+    def test_all_empty_documents_are_rejected(self):
+        with self.assertRaises(ValueError) as ctx:
+            BM25([[], []])
+        self.assertIn("所有文档均为空", str(ctx.exception))
+
+
 class EngineTest(unittest.TestCase):
     def test_search_returns_source(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -43,3 +63,15 @@ class EngineTest(unittest.TestCase):
             engine = SearchEngine(root)
             results = engine.search("奖学金", top_k=1)
             self.assertEqual(results[0].source, "奖学金.txt")
+
+    def test_documents_without_chunks_are_rejected(self):
+        """文档读到了、但切不出片段（例如全文只有空白）：必须报错而不是建空索引。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "空白.txt").write_text("正文", encoding="utf-8")
+            with (
+                mock.patch("campus_rag.engine.chunk_text", return_value=[]),
+                self.assertRaises(ValueError) as ctx,
+            ):
+                SearchEngine(root)
+        self.assertIn("文档内容为空", str(ctx.exception))

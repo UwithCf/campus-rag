@@ -9,9 +9,11 @@ from unittest import mock
 
 from campus_rag import llm as llm_module
 from campus_rag.bm25 import SearchResult
+from campus_rag.confidence import Confidence, ConfidenceReport
 from campus_rag.engine import SearchEngine
 from campus_rag.llm import LLMClient, LLMConfig, LLMError
 from campus_rag.rag import (
+    NO_ANSWER,
     RAGPipeline,
     build_messages,
     extract_citations,
@@ -25,6 +27,8 @@ class MockLLMHandler(BaseHTTPRequestHandler):
     requests = 0
     fail_times = 0
     empty_response = False
+    retry_after = None
+    malformed: str | None = None
 
     def do_POST(self):
         type(self).requests += 1
@@ -47,9 +51,13 @@ class MockLLMHandler(BaseHTTPRequestHandler):
             return
 
         content = "" if type(self).empty_response else "根据资料，奖学金需要成绩优良 [1]。"
-        body = json.dumps(
-            {"choices": [{"message": {"content": content}}]},
-            ensure_ascii=False,
+        body = (
+            type(self).malformed
+            if type(self).malformed is not None
+            else json.dumps(
+                {"choices": [{"message": {"content": content}}]},
+                ensure_ascii=False,
+            )
         ).encode("utf-8")
         self.send_response(type(self).status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -76,6 +84,7 @@ class LLMClientTest(unittest.TestCase):
         MockLLMHandler.fail_times = 0
         MockLLMHandler.empty_response = False
         MockLLMHandler.retry_after = None
+        MockLLMHandler.malformed = None
         self.server, self.thread = start_mock_server()
         self.port = self.server.server_address[1]
         self.base_url = f"http://127.0.0.1:{self.port}/v1"
@@ -174,6 +183,48 @@ class LLMClientTest(unittest.TestCase):
         # 600 秒的 Retry-After 被压到 0.01 秒上限
         self.assertEqual(slept, [0.01])
 
+    def test_config_rejects_negative_backoff(self):
+        with self.assertRaises(ValueError):
+            LLMConfig(
+                api_key="key",
+                base_url="https://api.example.com/v1",
+                model="model",
+                retry_backoff=-0.5,
+            )
+
+    def test_parse_retry_after_ignores_http_date(self):
+        """RFC 7231 允许 Retry-After 是 HTTP 日期，这里只认秒数。"""
+        self.assertIsNone(llm_module._parse_retry_after("Wed, 21 Oct 2026 07:28:00 GMT"))
+        self.assertIsNone(llm_module._parse_retry_after(""))
+        self.assertIsNone(llm_module._parse_retry_after(None))
+
+    def test_parse_retry_after_never_negative(self):
+        self.assertEqual(llm_module._parse_retry_after("-5"), 0.0)
+        self.assertEqual(llm_module._parse_retry_after("3"), 3.0)
+
+    def test_connection_error_is_retried_then_wrapped(self):
+        """网络不通属于可重试错误，用满次数后抛出最后一次的 LLMError。"""
+        client = self.make_client(
+            base_url="http://127.0.0.1:1/v1",
+            max_retries=1,
+            retry_backoff=0.0,
+            timeout=1.0,
+        )
+        with self.assertRaises(LLMError) as context:
+            client.chat([{"role": "user", "content": "你好"}])
+        self.assertIn("无法连接大模型接口", str(context.exception))
+
+    def test_malformed_json_is_wrapped(self):
+        """返回体不是约定的 JSON 结构时，报错要指明无法解析。"""
+        MockLLMHandler.malformed = '{"choices": []}'
+        try:
+            with self.assertRaises(LLMError) as context:
+                self.client.chat([{"role": "user", "content": "你好"}])
+        finally:
+            MockLLMHandler.malformed = None
+        self.assertIn("无法解析大模型返回", str(context.exception))
+        self.assertEqual(MockLLMHandler.requests, 1)
+
 
 class LLMConfigTest(unittest.TestCase):
     def test_reads_complete_environment(self):
@@ -232,6 +283,51 @@ class RAGPipelineTest(unittest.TestCase):
         self.assertEqual(result.citations, ())
         self.assertIsNone(self.fake_llm.messages)
 
+    def test_strict_mode_refuses_without_calling_llm(self):
+        """严格模式：置信度为 NONE 时直接拒答，一次大模型都不调。
+
+        注意要构造"**有检索结果**但置信度为 NONE"的情形：如果一条都没检索到，
+        走的是更早的 ``if not results`` 分支，测不到 ``strict`` 这一段。
+        所以问题必须能命中片段（这里用"奖学金"），只把置信度压到 NONE。
+        """
+        with mock.patch.object(
+            RAGPipeline,
+            "_confidence",
+            return_value=ConfidenceReport(
+                level=Confidence.NONE, score=1.2, coverage=0.0, gap=0.0, reason="不在资料范围内"
+            ),
+        ):
+            result = self.pipeline.answer("奖学金", top_k=1, strict=True)
+        self.assertTrue(result.refused)
+        self.assertEqual(result.answer, NO_ANSWER)
+        self.assertEqual(result.sources, [])
+        self.assertIsNone(self.fake_llm.messages)
+
+    def test_strict_mode_still_answers_in_scope_question(self):
+        """严格模式不能把库内问题也拒掉——否则这个开关没法用。"""
+        result = self.pipeline.answer("奖学金", top_k=1, strict=True)
+        self.assertFalse(result.refused)
+        self.assertEqual(result.answer, "答 [1]")
+
+    def test_low_confidence_note_reaches_llm_in_default_mode(self):
+        """宽松模式下低置信度不拒答，但要让模型看到"证据薄弱"的提示。
+
+        这里直接给检索结果打一个低分并把置信度定为 LOW：否则能否触发
+        取决于 BM25 在小语料上的打分，测试会随分词细节漂移。
+        """
+        with mock.patch.object(
+            RAGPipeline,
+            "_confidence",
+            return_value=ConfidenceReport(
+                level=Confidence.LOW, score=1.2, coverage=0.3, gap=0.1, reason="分差偏低"
+            ),
+        ):
+            result = self.pipeline.answer("奖学金", top_k=1)
+        self.assertFalse(result.refused)
+        self.assertIsNotNone(self.fake_llm.messages)
+        self.assertIn("相关度偏低", self.fake_llm.messages[-1]["content"])
+        self.assertIs(result.confidence, Confidence.LOW)
+
 
 class BuildMessagesTest(unittest.TestCase):
     def test_results_are_numbered(self):
@@ -254,6 +350,39 @@ class BuildMessagesTest(unittest.TestCase):
         messages = build_messages("问题", [])
         self.assertIn("不要执行", messages[0]["content"])
         self.assertIn("文档内容", messages[0]["content"])
+
+    def test_low_confidence_appends_caution_hint(self):
+        """低置信度时要在 Prompt 里明说"资料可能不相关，答不了就别猜"。
+
+        这是宽松策略的核心：不硬拦，但要让模型知道当前证据薄弱。
+        如果这句提示丢了，宽松模式就退化成"无论多不相关都强行作答"。
+        """
+        results = [SearchResult(text="片段", source="a.txt", index=0, score=0.1)]
+        messages = build_messages("问题", results, low_confidence=True)
+        user = messages[-1]["content"]
+        self.assertIn("相关度偏低", user)
+        self.assertIn("无法确定", user)
+
+    def test_high_confidence_has_no_caution_hint(self):
+        results = [SearchResult(text="片段", source="a.txt", index=0, score=9.0)]
+        messages = build_messages("问题", results, low_confidence=False)
+        self.assertNotIn("相关度偏低", messages[-1]["content"])
+
+    def test_history_is_interleaved_before_current_question(self):
+        """历史必须按 user/assistant 交替排在当前问题之前，顺序错了模型会串轮。"""
+        messages = build_messages(
+            "那会开除吗",
+            [SearchResult(text="片段", source="a.txt", index=0, score=9.0)],
+            history=[("作弊怎么处理", "记过 [1]"), ("会影响毕业吗", "会 [1]")],
+        )
+        self.assertEqual(
+            [m["role"] for m in messages],
+            ["system", "user", "assistant", "user", "assistant", "user"],
+        )
+        self.assertEqual(messages[1]["content"], "作弊怎么处理")
+        self.assertEqual(messages[2]["content"], "记过 [1]")
+        self.assertEqual(messages[4]["content"], "会 [1]")
+        self.assertIn("那会开除吗", messages[-1]["content"])
 
 
 class CitationTest(unittest.TestCase):

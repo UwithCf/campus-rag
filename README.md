@@ -1,4 +1,4 @@
-﻿# campus-rag · 校园知识库问答助手
+# campus-rag · 校园知识库问答助手
 
 > 把学生手册、教务文件变成能对话的知识库。检索 + 大模型回答 + 引用溯源，**零第三方依赖**。
 >
@@ -489,11 +489,16 @@ powershell -ExecutionPolicy Bypass -File start-public.ps1
 | Railway | 不要 | $5/月额度 | 官方写明 `No credit card required`；只连 GitHub，本仓库已镜像 |
 | Koyeb | **要** | 一个免费实例 | 自动给 `*.koyeb.app` |
 | Zeabur | — | **无托管运行** | 免费档共享集群已淘汰，只剩「管理自有服务器」 |
+| PythonAnywhere | 不要 | 免费 Beginner 号常驻 | 固定 `*.pythonanywhere.com`，走仓库自带的 WSGI 入口 |
 
 实测结论：**只有储蓄卡时，现在有两条路**——SSH 隧道（上面那个，实测跑通、
-地址随会话变）和 Railway（免绑卡、给固定域名，配置已按构建器源码备好但
-没实测过）。Render 和 Koyeb 的卡墙只有信用卡能过；cloudflared 快速隧道
-在本机 DNS 不解析、返回 530，也不可用。
+地址随会话变）和 PythonAnywhere（免绑卡、免费号常驻、固定域名，仓库已备好
+WSGI 适配层）。Railway 也给固定域名且免绑卡，但配置只按构建器源码准备过，
+没在真实构建里验证过。Render 和 Koyeb 的卡墙只有信用卡能过；cloudflared
+快速隧道在本机 DNS 不解析、返回 530，也不可用。
+
+> PythonAnywhere 免费号出站白名单访问不了大模型 API，所以那边只能开检索模式
+> （`/api/ask` 返回 503）。这是平台限制，不是部署失败。
 
 完整步骤（含各方案实测记录与自检命令）见 [docs/DEPLOY_CLOUD.md](docs/DEPLOY_CLOUD.md)。
 
@@ -517,9 +522,10 @@ powershell -ExecutionPolicy Bypass -File start-public.ps1
 - [x] **v0.7 拒答与多轮**：置信度三档判定、多轮追问补全、LSA 索引缓存
 - [ ] **更强的拒答**：引入轻量分类器替代阈值组合，进一步降低库外误判
 - [ ] **可选向量后端**：接入 bge-m3 等预训练 embedding，与 LSA 做 A/B（可选依赖）
-- [ ] **固定公网域名**：SSH 隧道的地址每次重启都变。Railway 免费档免绑卡、
-  给长期有效的 `*.up.railway.app`，配置已备好但**尚未在真实构建中验证**，
-  见 `docs/DEPLOY_CLOUD.md` 方案 C；自有服务器方案见 `docs/DEPLOY.md`
+- [x] **固定公网域名**：SSH 隧道的地址每次重启都变；PythonAnywhere 免费号
+  直接给长期有效的 `*.pythonanywhere.com`，WSGI 入口已随 v0.8.1 提供，
+  见 `docs/DEPLOY_CLOUD.md` 方案 G。Railway 方案 C 的配置已备好但尚未在
+  真实构建中验证；自有服务器方案见 `docs/DEPLOY.md`
 
 ## 项目亮点
 

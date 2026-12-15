@@ -12,14 +12,17 @@
 | D. Koyeb 免费实例 | **要** | — | 卡墙 |
 | E. Zeabur 免费档 | — | **不含托管运行** | 免费档已淘汰托管集群 |
 | F. cloudflared 快速隧道 | 不要 | 电脑开着就在 | ❌ 本机 DNS 不解析，530 |
+| **G. PythonAnywhere 免费号** | 不要 | 免费号常驻，域名固定 | ✅ **推荐要固定域名时用这个** |
 
 如果你只有储蓄卡，现在有两条路：
 
 - 想**今天就看到公网地址** → 方案 A（SSH 隧道），实测跑通，但地址随会话变
-- 想**要个长期固定的域名** → 方案 C（Railway），免绑卡，配置已备好但没实测
+- 想**要个长期固定的域名** → 方案 G（PythonAnywhere），免绑卡、免费号常驻，
+  仓库已有 WSGI 适配层；Railway（方案 C）配置也备好了，但没实测
 
 项目已经做了云平台适配（读 `PORT` 环境变量、监听 `0.0.0.0`、处理 SIGTERM），
-**不需要改任何代码**。
+**不需要改任何代码**：容器平台走 HTTP 模式，PythonAnywhere 走方案 G 的现成
+WSGI 入口。
 
 ---
 
@@ -263,6 +266,114 @@ Railway 的构建器叫 **Railpack**，它默认的 Python 构建只把 6 个依
 ```powershell
 & "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --url http://127.0.0.1:8000 --no-autoupdate
 ```
+
+---
+
+## 方案 G：PythonAnywhere（免绑卡、免费号常驻、固定域名）
+
+这是「只有储蓄卡，又想要固定域名」时最省事的一条路。免费 Beginner 账号
+不给出站任意网络访问，但**不要求绑卡**，Web App 常驻，域名形如
+`https://<用户名>.pythonanywhere.com`，自带 HTTPS。
+
+> 重要边界：免费号的出站网络是白名单制，访问不了任意大模型 API。
+> 所以下面默认只开**检索模式**（`/api/search` 正常，`/api/ask` 返回 503），
+> 这和功能设计一致，不是部署失败。要 AI 回答得用付费号或把 API 域名加白名单。
+
+### 1. 注册并拉代码
+
+1. 打开 <https://www.pythonanywhere.com>，选 **Beginner**（免费，不要卡）。
+2. 进 **Console → Bash**，执行（把 `<你的用户名>` 换成注册名）：
+
+```bash
+git clone https://gitee.com/shi-yuanxiang/campus-rag.git ~/campus-rag
+cd ~/campus-rag
+```
+
+GitHub 镜像同样可用：`https://github.com/UwithCf/campus-rag.git`。
+
+### 2. 可选：装 PDF 解析依赖
+
+核心检索只用标准库，**这一步可以跳过**。要看 PDF 手册再装：
+
+```bash
+pip install --user pypdf
+```
+
+装完用 `/api/health` 的 `pdf` 字段确认（见下方自检）。
+
+### 3. 创建 Web App
+
+1. 进 **Web** 标签 → **Add a new web app**。
+2. 选 **Manual configuration**（不要选框架模板），Python 版本选 3.10 以上
+   （仓库声明 `requires-python >= 3.10`，选 3.12 最贴近本地验证环境）。
+3. 创建后别急着 Reload，先改 WSGI 配置文件。
+
+### 4. 填 WSGI 配置文件
+
+在 Web 页面点开 **WSGI configuration file** 的链接（形如
+`/var/www/<用户名>_pythonanywhere_com_wsgi.py`），把内容整个替换为：
+
+```python
+import os
+import sys
+
+PROJECT_DIR = "/home/<你的用户名>/campus-rag"
+if PROJECT_DIR not in sys.path:
+    sys.path.insert(0, PROJECT_DIR)
+
+# 可选：配了大模型 API 才加这三行；免费号出站受限，通常跳过。
+# os.environ["CAMPUS_RAG_API_KEY"] = "你的密钥"
+# os.environ["CAMPUS_RAG_BASE_URL"] = "https://api.deepseek.com"
+# os.environ["CAMPUS_RAG_MODEL"] = "deepseek-chat"
+
+from campus_rag.wsgi import application  # noqa: E402,F401
+```
+
+注意两点：
+
+- `PROJECT_DIR` 必须是**绝对路径**，且 `<你的用户名>` 要换成实际注册名；
+  PythonAnywhere 的 home 目录是 `/home/<用户名>`，不是本机路径。
+- 不要把密钥提交进 Git。WSGI 配置文件在平台的 `/var/www` 下，不在仓库里，
+  放在这里比写进代码安全。
+
+仓库根目录的 `pythonanywhere_wsgi.py` 也是同一份逻辑（会自动按文件位置推断
+项目目录），想参照可以打开看；但平台默认加载的是它自己的 WSGI 文件，
+直接按上面贴最稳妥。
+
+### 5. Reload 并验证
+
+回到 Web 页面点绿色的 **Reload** 按钮，然后打开：
+
+```
+https://<你的用户名>.pythonanywhere.com/api/health
+```
+
+应该看到 `{"status": "ok", ...}`。再试：
+
+```
+https://<你的用户名>.pythonanywhere.com/api/search?q=奖学金&k=3
+https://<你的用户名>.pythonanywhere.com/
+```
+
+分别返回检索结果和首页。具体字段见下面「部署后自检」。
+
+### 6. 更新代码
+
+```bash
+cd ~/campus-rag
+git pull
+```
+
+然后回 Web 页面 **Reload**。改了 `data/` 里的手册也要 Reload 才会重新建索引。
+
+### 这个方案的坑
+
+- 免费号**只有一个 Web App**，且不支持自定义启动命令，所以走 WSGI 而不是
+  `python main.py --web`。
+- 免费号出站白名单：大模型 API 调不通，`/api/ask` 返回 503 是正常的。
+- 会话历史存在进程内存里，平台回收 worker 后会清空（前端刷新即可）。
+- 别用免费号跑真实业务流量；这里有 CSP、`X-Frame-Options` 等基础防护，
+  但没有鉴权，任何人都能访问。
 
 ---
 

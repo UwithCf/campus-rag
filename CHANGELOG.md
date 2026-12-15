@@ -2,6 +2,18 @@
 
 ## 未发布
 
+## v0.8.1 (2026-12-15)
+
+- **PythonAnywhere WSGI 适配层**：新增 `campus_rag/wsgi.py` 与仓库根的
+  `pythonanywhere_wsgi.py`。免费 Beginner 账号不给自定义启动命令，只提供 WSGI
+  入口，所以这里把 web.py 的 `make_handler` 桥接成 WSGI callable——路由、安全头、
+  会话逻辑全部复用同一份代码，不维护第二套实现。WSGI 模式同样读 `CAMPUS_RAG_*`
+  环境变量决定开不开 AI 回答，没配就只提供检索（`/api/ask` 返回 503）。
+- 新增 18 个 WSGI 测试（路由、405/500、非法请求体、安全头、build_pipeline 两分支），
+  语句与分支覆盖率继续维持 100%，测试总数 400 → 418。
+- `docs/DEPLOY_CLOUD.md` 增加「方案 G：PythonAnywhere」，写清从注册到填 WSGI
+  配置文件的每一步，以及免费号出站白名单对大模型 API 的影响。
+
 ## v0.8.0 (2026-12-15)
 
 这一版把此前「未发布」里攒下的改动整体收口：隧道修复、`--cache-dir`

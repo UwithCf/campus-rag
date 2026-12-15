@@ -20,9 +20,9 @@ ENV_HELP = """未配置大模型 API。请先设置以下环境变量（Windows 
 
   $env:CAMPUS_RAG_BASE_URL="https://open.bigmodel.cn/api/paas/v4"
   $env:CAMPUS_RAG_API_KEY="你的密钥"
-  $env:CAMPUS_RAG_MODEL="glm-4.5-flash"
+  $env:CAMPUS_RAG_MODEL="glm-4.7-flash"
 
-glm-4.5-flash 是智谱的免费模型；遇到限流可换成 glm-4-flash-250414。
+glm-4.7-flash 是智谱的免费模型（2026-12 核对，模型名与免费额度以官方模型页为准）。
 兼容 OpenAI Chat Completions 协议的服务都可以使用（智谱、硅基流动、DeepSeek 等）。
 """
 

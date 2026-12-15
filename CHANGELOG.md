@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.9.0 (2026-12-15)
+
+### 时效性与一致性修复
+
+- **模型与政策更新到 2026-12**：默认示例模型从已下线的 `glm-4.5-flash`
+  改为 `glm-4.7-flash`（智谱 2026-01-30 停止 4.5-Flash 并自动路由到 4.7）；
+  `data/学生手册节选.txt` 与评测题中的国家奖学金标准从 8000 元更新为
+  2024 年起执行的 10000 元/年，并在 README / data/README 注明“示例数据、政策会变化、
+  核对日期 2026-12-15，以学校最新文件为准”。
+- **部署信息去除过时项**：Zeabur 已停服（2026-12-01 停止服务、12-31 关闭）标为勿选；
+  README 与部署文档明确仓库只提供部署模板、**没有公开线上实例**；Python 最低要求
+  统一为 3.12（3.10 已 EOL），CI 矩阵改为 3.12 / 3.14；`render.yaml` Python 版本改为 3.12；
+  PythonAnywhere 免费套餐（100 CPU 秒/天、512 MB 磁盘、无 SSH、单 worker）仅适合演示。
+- **基准数据带时间与版本**：`scripts/benchmark.py` 默认只打印不覆盖 `eval/benchmark.md`，
+  需显式 `--report eval/benchmark.md` 才落盘；报告头新增生成时间、版本、命令；
+  `scripts/evaluate.py` 的 notes 同步加生成时间/版本/命令；README 性能表加实测日期与
+  “示例值”说明。
+- **文档与实现对齐**：修正 `docs/DESIGN.md` 中早期“LSA 让口语题 MRR 下降”的结论为
+  固定词项顺序后 LSA 与 BM25 持平（MRR 0.889），并补查询改写说明；删除不存在的
+  `requires-python >= 3.10` 声明；CI actions 升到 checkout v7 / setup-python v7，
+  ruff 锁 0.17.7，pypdf 约束 `<8`。
+- **部署信息复核（2026-12-15）**：README 与 `docs/DEPLOY_CLOUD.md` 更新
+  Render/Railway/Koyeb/PythonAnywhere 的免费额度与绑卡要求（Render 官方称免卡但控制台可能要求支付方式、
+  Koyeb 新用户无免费档、PythonAnywhere 免费 Web App 闲置 1 个月会到期需登录续期且新号无每日定时任务），
+  删除“Render/Koyeb 卡墙”“PythonAnywhere 唯一”等已过时结论；requirements.txt 同步
+  Python 3.12+ 与可选 pypdf 说明；核心检索依赖表述统一为“核心零第三方依赖”。
+
+### 验证
+
+- 454 个测试通过，`campus_rag` 覆盖率 100%；ruff check / format 通过；
+  `eval/report*.md` 与 `eval/benchmark.md` 已用新脚本重新生成（含日期与 0.9.0 版本）。
+
 ## v0.8.3 (2026-12-15)
 
 ### 修复

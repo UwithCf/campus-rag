@@ -1,11 +1,11 @@
 # campus-rag · 校园知识库问答助手
 
-> 把学生手册、教务文件变成能对话的知识库。检索 + 大模型回答 + 引用溯源，**零第三方依赖**。
+> 把学生手册、教务文件变成能对话的知识库。检索 + 大模型回答 + 引用溯源；核心检索**零第三方依赖**（PDF 解析可选 pypdf，AI 回答需外部 API）。
 >
 > 郑州工程技术学院 · 人工智能与信息工程学院 · 大二实践项目
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![Dependencies](https://img.shields.io/badge/dependencies-0-success)
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Dependencies](https://img.shields.io/badge/dependencies-core%200-success)
 ![Tests](https://img.shields.io/badge/tests-passing-success)
 ![Coverage](https://img.shields.io/badge/coverage-100%25%20branch%20(campus_rag)-brightgreen)
 ![Recall](https://img.shields.io/badge/Recall%405-100%25-brightgreen)
@@ -15,7 +15,7 @@
 
 学校的规定散落在学生手册、教务通知和各种 Word 文档里，想查“奖学金要什么条件”“考试作弊怎么处理”，往往要翻半天。
 
-campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助手**。当前 v0.8.3 已完成完整链路：
+campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助手**。当前 v0.9.0 已完成完整链路：
 
 - 支持 `.txt` / `.md` / `.docx`（全部标准库实现）/ `.pdf`（可选依赖 `pypdf`）
   真接学校文档时：扫描件 PDF 没有文字层，会明确提示需要 OCR 而不是静默失败
@@ -30,7 +30,7 @@ campus-rag 是一个**面向校园文档的 RAG（检索增强生成）问答助
 - 全部单元测试通过（`campus_rag` 包语句与分支覆盖率均为 100%，由 CI 守住）+ 30 题标准评测 + 15 题口语评测，混合检索 MRR@5 达到 0.983
 - 自带性能基准：28 个片段下混合检索单次查询约 0.17 ms，叠加置信度评估约 0.23 ms
 - LSA 索引可落盘缓存，二次启动 20~44 倍加速（随语料规模提升）
-- **全程零第三方依赖**，clone 下来就能跑
+- **核心检索与 Web 全程零第三方依赖**，clone 下来就能跑；PDF 解析可选 `pypdf`，AI 回答需外部 API
 
 ## 效果演示
 
@@ -58,7 +58,7 @@ $ python main.py "挂科了还能顺利毕业吗" --hybrid --top-k 2
     问：补考和重修有什么区别？ 答：补考是针对期末总评不及格学生安排的免费考试，只有一次机会； 补考仍不及格则需要重修，重修需要重新学习和参加考试。
 ```
 
-启用大模型后的回答模式（v0.5 实测输出，智谱 `glm-4.5-flash` 免费模型）：
+启用大模型后的回答模式（v0.5 历史实测输出；原模型 `glm-4.5-flash` 已于 2026-01-30 下线，现可改用 `glm-4.7-flash`）：
 
 ```text
 $ python main.py "补考和重修有什么区别" --answer --hybrid --top-k 2
@@ -76,7 +76,7 @@ $ python main.py "补考和重修有什么区别" --answer --hybrid --top-k 2
 
 ## 快速开始
 
-要求：Python 3.10+，核心功能不需要 `pip install` 任何东西。
+要求：Python 3.12+（3.10 已于 2026-10 停止安全支持），核心功能不需要 `pip install` 任何东西。
 
 > 需要读 PDF 时再装可选依赖：`pip install pypdf`。学校发布的学生手册大多是 PDF，
 > 但扫描件没有文字层，需要先做 OCR。不装 pypdf 也能正常使用 txt / md / docx。
@@ -163,18 +163,18 @@ python main.py "奖学金申请需要什么条件" --hybrid --json
 
 设置三个环境变量即可，兼容智谱、硅基流动、DeepSeek 等所有 OpenAI Chat Completions 协议的服务（模型名以服务商文档为准）。
 
-以智谱的免费模型 `glm-4.5-flash` 为例：
+以智谱当前免费模型 `glm-4.7-flash` 为例（2026-12-15 核对，模型名与免费额度以智谱官方模型页为准）：
 
 ```powershell
 $env:CAMPUS_RAG_BASE_URL="https://open.bigmodel.cn/api/paas/v4"
 $env:CAMPUS_RAG_API_KEY="你的密钥"
-$env:CAMPUS_RAG_MODEL="glm-4.5-flash"
+$env:CAMPUS_RAG_MODEL="glm-4.7-flash"
 
 python main.py "奖学金申请需要什么条件" --answer --hybrid
 python main.py --web --hybrid    # 重启后 "AI 回答" 标签会自动启用
 ```
 
-> `glm-4.5-flash` 是智谱的免费模型；遇到限流可换成 `glm-4-flash-250414`。
+> `glm-4.7-flash` 是智谱当前免费模型（截至 2026-12-15 核对；`glm-4.5-flash` 已下线并自动路由到 4.7）。模型名、免费额度与限流政策以官方文档为准。
 > 硅基流动的配置示例：`https://api.siliconflow.cn/v1` + `Qwen/Qwen3-8B`。
 > API Key 只放在环境变量里，不要写进代码，也不要提交到仓库。
 
@@ -225,7 +225,7 @@ campus-rag/
 │       └── render-add-card.png
 ├── .github/
 │   └── workflows/
-│       └── ci.yml     # GitHub Actions：3.10 / 3.12 测试矩阵、覆盖率、lint、评测
+│       └── ci.yml     # GitHub Actions：3.12 / 3.14 测试矩阵、覆盖率、lint、评测
 ├── main.py            # 项目入口
 ├── pythonanywhere_wsgi.py  # PythonAnywhere WSGI 入口（仓库根）
 ├── start-public.ps1   # 一键起本地服务 + SSH 公网隧道
@@ -314,7 +314,7 @@ BM25 靠字面词项匹配，问“挂科”不一定能召回写“不及格”
 | BM25 + LSA | 93.3% | 0.889 | 86.7% | 93.3% | 0.897 |
 | BM25 + LSA + 查询改写 | **100.0%** | **0.956** | **93.3%** | **100.0%** | **0.968** |
 
-查询改写表按校园场景手写维护（25 组，例如 `挂科 → 不及格 / 补考 / 重修`），不调用外部模型，零成本、可解释、可随时扩充。在 30 道标准评测题上，改写不会让结果退化（MRR 仍为 0.983）。
+查询改写表按校园场景手写维护（28 组，例如 `挂科 → 不及格 / 补考 / 重修`），不调用外部模型，零成本、可解释、可随时扩充。在 30 道标准评测题上，改写不会让结果退化（MRR 仍为 0.983）。
 
 一个值得记录的发现：**在口语题上，单纯加 LSA 并不能弥补“词不对”的鸿沟**——MRR 仍是 0.889、Top-1 86.7%，与纯 BM25 持平，没有提升。低维 LSA 在几十个片段的语料上容易把“补考”“贷款”“毕业”这类共现词混在一起，语义信号被噪声摊薄。查询改写先解决“词不对”的问题（MRR 提到 0.956），LSA 则在标准题上负责提升排序质量，两者分工不同、互不替代。nDCG 这一列还顺带暴露了一个细节：口语题上「LSA + 改写」的 nDCG（0.968）略高于「纯改写」（0.965），但 MRR 完全相同——说明 LSA 没把答案往前挪，只是把**其余相关片段**也排得更靠前了一点。这种差别只有 nDCG 看得见，Recall 和 MRR 都看不见。
 
@@ -388,7 +388,7 @@ A: 命中「第八条 辅修第二专业」,得分 32.787（与其他问题并�
 
 1. **数据量小**：一个学校的手册和通知通常只有几百个片段，BM25 足够快、足够准。
 2. **可解释**：每个结果都有明确的词项得分，方便调试“为什么没搜到”。
-3. **零依赖**：不用装 numpy、chromadb、sentence-transformers，clone 即跑。
+3. **核心零依赖**：不用装 numpy、chromadb、sentence-transformers，clone 即跑（PDF 可选 `pypdf`，AI 调用外部 API）。
 4. **先理解边界，再补语义**：v0.4 用零依赖 LSA 补上了近义、共现召回；v0.5 又用查询改写补上口语鸿沟。如果以后数据量变大，可以再替换成 bge-m3 这类预训练 embedding（作为可选依赖）。
 
 ### 中文分词为什么用“单字 + bigram”？
@@ -430,18 +430,17 @@ python scripts/evaluate.py --k 5 --hybrid --expand \
 
 ## 性能基准
 
-同一台机器（Windows 11 / Python 3.12 / 28 个片段）实测，200 次查询取平均：
+同一台机器（Windows 11 / Python 3.12 / 28 个片段）2026-12-15 实测，200 次查询取平均（示例值，受机器负载影响；复测以 `scripts/benchmark.py` 为准）：
 
 | 检索器 | 平均延迟 | P95 | 约 QPS |
 |---|---|---|---|
-| BM25 | 0.05 ms | 0.07 ms | 18641 |
-| LSA（仅语义） | 0.06 ms | 0.07 ms | 17101 |
-| BM25 + LSA（RRF） | 0.17 ms | 0.21 ms | 5888 |
-| BM25 + LSA + 查询改写 | 0.22 ms | 0.35 ms | 4562 |
+| BM25 | 0.06 ms | 0.08 ms | 16284 |
+| LSA（仅语义） | 0.07 ms | 0.12 ms | 14474 |
+| BM25 + LSA（RRF） | 0.20 ms | 0.28 ms | 5003 |
+| BM25 + LSA + 查询改写 | 0.22 ms | 0.32 ms | 4466 |
 
-索引构建：BM25 约 1.6 ms，LSA 约 142 ms，混合检索总计约 143 ms。LSA 的矩阵分解只在启动时做一次，
-查询时只做一次投影和余弦计算。Web 接口在检索之外还要跑一次置信度评估，实测额外约 0.06 ms，
-整体仍在 0.23 ms 量级。数据规模很小，绝对值受机器负载影响明显，仅用于同机对比，详见 [eval/benchmark.md](eval/benchmark.md)。
+索引构建：BM25 约 1.9 ms，LSA 约 152 ms，混合检索总计约 154 ms。LSA 的矩阵分解只在启动时做一次，
+查询时只做一次投影和余弦计算。Web 接口在检索之外还要跑一次置信度评估，整体仍在 0.3 ms 量级。数据规模很小，绝对值受机器负载影响明显，仅用于同机对比，详见 [eval/benchmark.md](eval/benchmark.md)。
 
 ### LSA 索引缓存
 
@@ -467,8 +466,10 @@ python main.py "挂科了还能顺利毕业吗" --hybrid --cache-dir .cache
 目录不存在会自动创建，写不进去（只读盘、权限不足）就静默退回内存计算，不会让命令失败。
 
 ```bash
-python scripts/benchmark.py --repeats 200
+python scripts/benchmark.py --repeats 200 --report /tmp/benchmark.md
 ```
+
+默认只打印不写文件；需要更新仓库基线时才显式传 `--report eval/benchmark.md`。
 
 ## 测试与开发验证
 
@@ -482,7 +483,7 @@ python -m pytest -q --cov=campus_rag --cov-branch --cov-fail-under=100
 ```
 
 > 覆盖率范围只包含 `campus_rag` 包，不含 `main.py`、`scripts/`、`tools/` 和 `pythonanywhere_wsgi.py`。
-> CI（`.github/workflows/ci.yml`）在 Python 3.10 与 3.12 上运行同样的测试与覆盖率门槛，并额外跑
+> CI（`.github/workflows/ci.yml`）在 Python 3.12 与 3.14 上运行同样的测试与覆盖率门槛，并额外跑
 > ruff 检查 / 格式检查、`scripts/evaluate.py` 评测和 `scripts/benchmark.py` 性能基准。
 
 ## 部署
@@ -519,17 +520,19 @@ powershell -ExecutionPolicy Bypass -File start-public.ps1
 
 | 平台 | 要绑卡 | 免费额度 | 说明 |
 |---|---|---|---|
-| Render | **要** | 750 小时/月 | 休眠 15 分钟，冷启动 30~60 秒；建服务前必须绑卡（$1 临时授权不扣款） |
-| Railway | 不要 | $5/月额度 | 官方写明 `No credit card required`；只连 GitHub，本仓库已镜像 |
-| Koyeb | **要** | 一个免费实例 | 自动给 `*.koyeb.app` |
-| Zeabur | — | **无托管运行** | 免费档共享集群已淘汰，只剩「管理自有服务器」 |
-| PythonAnywhere | 不要 | 免费 Beginner 号常驻 | 固定 `*.pythonanywhere.com`，走仓库自带的 WSGI 入口 |
+| Render | 官方称免费 Web 层无需信用卡（2026-12 检索；本机此前尝试时控制台要求添加支付方式，以实际页面为准） | 750 小时/月 | 休眠 15 分钟，冷启动 30~60 秒 |
+| Railway | 不要（官方 Free 计划 2026-12 确认） | $5/月额度 | 官方写明 `No credit card required`；只连 GitHub，本仓库已镜像；配置已备但未在真实构建验证 |
+| Koyeb | 新用户不再提供免费档 | — | 2026-02 并入 Mistral，仅旧免费/Starter 组织保留；新注册只能付费 |
+| Zeabur | — | **已停服** | 2026-12-01 起停止服务、12-31 前全部关闭，**勿选** |
+| PythonAnywhere | 不要 | 免费 Beginner 号（100 CPU 秒/天、512 MB 磁盘、1 个 Web App） | 固定 `*.pythonanywhere.com`，走仓库自带的 WSGI 入口；免费 Web App 闲置 1 个月到期，需续期；仅适合演示 |
 
-实测结论：**只有储蓄卡时，现在有两条路**——SSH 隧道（上面那个，实测跑通、
-地址随会话变）和 PythonAnywhere（免绑卡、免费号常驻、固定域名，仓库已备好
-WSGI 适配层）。Railway 也给固定域名且免绑卡，但配置只按构建器源码准备过，
-没在真实构建里验证过。Render 和 Koyeb 的卡墙只有信用卡能过；cloudflared
-快速隧道在本机 DNS 不解析、返回 530，也不可用。
+复核日期：2026-12-15；外部平台免费政策与时限可能调整，以平台最新文档为准。实测结论：**只有储蓄卡时，现在有两条路**——SSH 隧道（上面那个，实测跑通、
+地址随会话变）和 PythonAnywhere（免绑卡、固定域名，仓库已备好 WSGI 适配层；
+免费 Web App 闲置 1 个月到期，到期前需登录控制台点击续期/重新启用）。Railway
+官方也写明免绑卡并给固定域名，配置已备但没在真实构建里验证过。Render 官方
+免费层说明称无需信用卡，但本机此前在控制台被要求添加支付方式，以实际页面为准；
+Koyeb 新用户已无免费档；Zeabur 已停服；cloudflared 快速隧道在本机 DNS 不解析、
+返回 530，不可用。
 
 > PythonAnywhere 免费号出站白名单访问不了大模型 API，所以那边只能开检索模式
 > （`/api/ask` 返回 503）。这是平台限制，不是部署失败。
@@ -561,8 +564,9 @@ PythonAnywhere 免费号默认单 worker 没问题；如果平台配置了多个
 - [ ] **更强的拒答**：引入轻量分类器替代阈值组合，进一步降低库外误判
 - [ ] **可选向量后端**：接入 bge-m3 等预训练 embedding，与 LSA 做 A/B（可选依赖）
 - [x] **固定公网域名**：SSH 隧道的地址每次重启都变；PythonAnywhere 免费号
-  直接给长期有效的 `*.pythonanywhere.com`，WSGI 入口已随 v0.8.1 提供，
-  见 `docs/DEPLOY_CLOUD.md` 方案 G。Railway 方案 C 的配置已备好但尚未在
+  直接给 `*.pythonanywhere.com`（免费 Web App 闲置 1 个月到期，需在到期前登录
+  控制台点击续期/重新启用），WSGI 入口已随 v0.8.1 提供，
+  见 `docs/DEPLOY_CLOUD.md` 方案 G。仓库只提供配置模板与本地验证，**没有公开线上实例**，需自行部署。Railway 方案 C 的配置已备好但尚未在
   真实构建中验证；自有服务器方案见 `docs/DEPLOY.md`
 
 ## 项目亮点
@@ -581,6 +585,7 @@ PythonAnywhere 免费号默认单 worker 没问题；如果平台配置了多个
 ## 关于示例数据
 
 `data/` 下的文档是**项目演示用的示例文本，不是学校官方规定**。请替换为自己学校的正式文件，并注意文档的公开范围。
+示例中的国家奖学金标准已按 2024 年起执行的政策更新为 10000 元/年；政策与标准会变化，最后核对日期 2026-12-15，使用前请以学校最新文件为准。
 
 ## License
 

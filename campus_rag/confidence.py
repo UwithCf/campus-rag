@@ -21,12 +21,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 from .bm25 import BM25, tokenize
 
 
-class Confidence(str, Enum):
+class Confidence(StrEnum):
     """检索结果对问题的支撑程度。"""
 
     HIGH = "high"

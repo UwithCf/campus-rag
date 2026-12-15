@@ -3,7 +3,7 @@
 # 而默认规则集随版本变化（0.17 的默认比 0.4 大得多），
 # 同一份代码在别人的机器上可能突然报一堆风格错误。
 line-length = 100
-target-version = "py310"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = [

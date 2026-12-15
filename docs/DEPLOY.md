@@ -1,15 +1,15 @@
 # 部署清单 · campus-rag
 
-项目本身只依赖 Python 3.10+，不需要数据库和前端构建。要让别人通过链接访问，建议按下面的方式放到一台 Linux 云服务器上，并用反向代理加一层鉴权。
+项目本身只依赖 Python 3.12+（3.10 已于 2026-10 停止支持），不需要数据库和前端构建。要让别人通过链接访问，建议按下面的方式放到一台 Linux 云服务器上，并用反向代理加一层鉴权。
 
 > 当前 `http.server` 没有登录、限流和 HTTPS。**不要直接把 8000 端口暴露到公网**，也不要把 API Key 写进仓库、截图或日志。
 
 ## 1. 准备
 
 - 一台 1 核 1G 以上的 Linux 云服务器（Ubuntu 22.04 / Debian 12 均可）
-- Python 3.10+
+- Python 3.12+
 - 一个域名（可选；没有域名也可以先用 IP + 非默认端口）
-- 大模型 API Key（智谱免费模型即可）
+- 大模型 API Key（智谱免费模型即可；2026-12-15 核对为 `glm-4.7-flash`，以官方模型页为准）
 
 ```bash
 sudo apt update
@@ -34,7 +34,7 @@ sudo -u campus python3 -m venv /opt/campus-rag/.venv
 sudo tee /etc/campus-rag.env >/dev/null <<'EOF'
 CAMPUS_RAG_BASE_URL=https://open.bigmodel.cn/api/paas/v4
 CAMPUS_RAG_API_KEY=替换成你的密钥
-CAMPUS_RAG_MODEL=glm-4.5-flash
+CAMPUS_RAG_MODEL=glm-4.7-flash
 EOF
 
 sudo chown root:root /etc/campus-rag.env
@@ -181,7 +181,7 @@ python main.py --web --hybrid --host 0.0.0.0 --port 8000
 说明 `CAMPUS_RAG_*` 没被服务读到。用 `systemctl show campus-rag -p Environment` 检查，或重启服务。
 
 **AI 回答 502 / 超时**
-检查服务器能否访问 `open.bigmodel.cn`，以及模型是否限流。可以先换 `glm-4-flash-250414`。
+检查服务器能否访问 `open.bigmodel.cn`，以及模型是否限流。可以确认模型名是否为当前可用版本（2026-12 为 `glm-4.7-flash`，以智谱官方模型页为准）。
 
 **Gitee Pages 能部署吗？**
 不能。Gitee Pages 只能托管静态页面，这个项目需要运行 Python 后端。

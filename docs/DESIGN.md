@@ -108,7 +108,7 @@ LSA 的思路是对 TF-IDF 矩阵做截断 SVD，把词项和片段映射到低�
 2. 反复执行 `u = A v`、`w = A^T u`
 3. 收敛后得到主成分，投影所有片段
 
-查询时把问题投影到同一空间，算余弦相似度。它能补上“补考”和“重修”这类共现关系，但**不是真正的语义模型**：在几十个片段的语料上，低维空间容易把不相关但共现的词混在一起。实测口语题上单独加 LSA 反而会让 MRR 下降，这也是后来加查询改写的原因。
+查询时把问题投影到同一空间，算余弦相似度。它能补上“补考”和“重修”这类共现关系，但**不是真正的语义模型**：在几十个片段的语料上，低维空间容易把不相关但共现的词混在一起。早期记录里口语题上单独加 LSA 看似会让 MRR 下降，后来发现是 LSA 词项顺序未固定造成的假象；固定顺序后实测与 BM25 持平（MRR 0.889），所以查询改写才是解决“词不对”的关键。
 
 ### 4.6 RRF：为什么不用加权分数？
 
@@ -304,7 +304,7 @@ nDCG 的 IDCG 取「本次实际返回结果」里相关片段的最佳排序，
 
 按投入产出排序：
 
-1. **部署上线**：云服务器 + Caddy/Nginx + Basic Auth + HTTPS，见 `docs/DEPLOY.md`
+1. **实际公网部署**：云服务器 + Caddy/Nginx + Basic Auth + HTTPS，见 `docs/DEPLOY.md`（仓库仅提供部署模板与本地验证，没有公开线上实例）
 2. **预训练 embedding（可选依赖）**：bge-m3 / text-embedding-3-small，与 LSA 做 A/B
 3. **Cross-encoder 重排**：先召回 20 条，再精排 Top-5
 4. **引用校验**：逐句检查 `[n]` 对应片段是否包含支撑关键词
@@ -380,7 +380,7 @@ python scripts/evaluate.py --k 5 --hybrid --expand \
   --questions eval/questions_hard.jsonl --report eval/report_hard.md
 
 # 性能
-python scripts/benchmark.py --repeats 200
+python scripts/benchmark.py --repeats 200 --report /tmp/benchmark.md
 
 # 演示
 python main.py --web --hybrid

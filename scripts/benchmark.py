@@ -14,11 +14,13 @@ import math
 import platform
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from campus_rag import __version__
 from campus_rag.engine import SearchEngine
 from campus_rag.evaluation import load_questions
 from campus_rag.hybrid import HybridSearchEngine
@@ -72,7 +74,9 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=100, help="每种检索器的查询次数")
     parser.add_argument("--warmup", type=int, default=5, help="预热次数")
     parser.add_argument(
-        "--report", default=str(ROOT / "eval" / "benchmark.md"), help="报告输出路径"
+        "--report",
+        default=None,
+        help="报告输出路径（默认只打印不落盘；存档可传 eval/benchmark.md）",
     )
     args = parser.parse_args()
 
@@ -105,6 +109,9 @@ def main() -> int:
     lines = [
         "# 检索性能基准",
         "",
+        f"- 生成时间：{datetime.now().astimezone().isoformat(timespec='seconds')}",
+        f"- 版本：campus-rag {__version__}",
+        f"- 命令：{' '.join(sys.argv)}",
         (
             f"- 机器：{platform.platform()} / Python {platform.python_version()} / "
             f"{platform.machine()} / {platform.processor() or 'CPU'}"
@@ -146,9 +153,12 @@ def main() -> int:
         ]
     )
 
-    Path(args.report).write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
-    print(f"报告已写入：{args.report}")
+    if args.report:
+        Path(args.report).write_text("\n".join(lines), encoding="utf-8")
+        print(f"报告已写入：{args.report}")
+    else:
+        print("报告未落盘（加 --report 路径可存档）")
     return 0
 
 

@@ -1,5 +1,5 @@
 {"question": "奖学金申请需要什么条件", "expected_source": "学生手册节选.txt", "keywords": ["综合素质测评"]}
-{"question": "国家奖学金一年多少钱", "expected_source": "学生手册节选.txt", "keywords": ["8000"]}
+{"question": "国家奖学金一年多少钱", "expected_source": "学生手册节选.txt", "keywords": ["10000"]}
 {"question": "考试作弊怎么处理", "expected_source": "学生手册节选.txt", "keywords": ["作弊", "零分"]}
 {"question": "补考和重修有什么区别", "expected_source": "教务常见问题.txt", "keywords": ["补考", "重修"]}
 {"question": "重修怎么报名", "expected_source": "教务常见问题.txt", "keywords": ["重修报名"]}

@@ -7,18 +7,19 @@
 | 方案 | 要绑卡吗 | 能长期在线吗 | 实测结果 |
 |---|---|---|---|
 | **A. SSH 隧道（localhost.run）** | 不要 | 电脑开着就在 | ✅ **已跑通，推荐** |
-| B. Render 免费实例 | **要** | 会休眠 | ⚠️ 卡墙，只有储蓄卡过不去 |
-| C. Railway 免费档 | 不要（官方写明） | 有免费额度，域名固定 | 配置已备好，未实测 |
-| D. Koyeb 免费实例 | **要** | — | 卡墙 |
-| E. Zeabur 免费档 | — | **不含托管运行** | 免费档已淘汰托管集群 |
+| B. Render 免费实例 | 官方称免费 Web 层无需信用卡（2026-12 检索；控制台以实际页面为准） | 会休眠 | ⚠️ 本机此前尝试时控制台要求添加支付方式 |
+| C. Railway 免费档 | 不要（官方 Free 计划 2026-12 确认） | 有免费额度，域名固定，会按需唤醒 | 配置已备好，未实测 |
+| D. Koyeb 免费实例 | 新用户不再提供免费档（2026-02 并入 Mistral，仅旧免费/Starter 组织保留） | — | 新注册只能付费 |
+| E. Zeabur 免费档 | — | **已停服** | 2026-12-01 起停止服务，12-31 前关闭 |
 | F. cloudflared 快速隧道 | 不要 | 电脑开着就在 | ❌ 本机 DNS 不解析，530 |
-| **G. PythonAnywhere 免费号** | 不要 | 免费号常驻，域名固定 | ✅ **推荐要固定域名时用这个** |
+| **G. PythonAnywhere 免费号** | 不要 | 免费 Web App 闲置 1 个月到期，需续期；域名固定 | ✅ **推荐要固定域名时用这个** |
 
-如果你只有储蓄卡，现在有两条路：
+复核日期：2026-12-15（外部平台政策以官方最新公告为准）。如果你只有储蓄卡，现在有两条路：
 
 - 想**今天就看到公网地址** → 方案 A（SSH 隧道），实测跑通，但地址随会话变
-- 想**要个长期固定的域名** → 方案 G（PythonAnywhere），免绑卡、免费号常驻，
-  仓库已有 WSGI 适配层；Railway（方案 C）配置也备好了，但没实测
+- 想**要个固定的域名** → 方案 G（PythonAnywhere），免绑卡，仓库已有 WSGI
+  适配层；免费 Web App 闲置 1 个月到期，到期前需登录控制台点击续期/重新启用。
+  Railway（方案 C）配置也备好了，但没实测
 
 项目已经做了云平台适配（读 `PORT` 环境变量、监听 `0.0.0.0`、处理 SIGTERM），
 **不需要改任何代码**：容器平台走 HTTP 模式，PythonAnywhere 走方案 G 的现成
@@ -91,15 +92,16 @@ curl.exe "$u/" -o page.html     # 首页约 27KB
 
 ---
 
-## 方案 B：Render（免费实例，但**要绑卡**）
+## 方案 B：Render（免费实例；官方称免绑卡，本机此前控制台要求绑卡）
 
 1. 打开 <https://render.com>，用 GitHub 账号注册
 
-   > **注意（2026-12 实测）**：注册本身不用卡，但**建第一个 Web Service 时
-   > 必须先在 Billing → Payment Method 添加一张银行卡**，否则创建接口直接
-   > 返回 `402 Payment information is required`。免费实例同样要过这道卡墙。
-   > 绑卡时会做 **$1 临时授权**（只验证卡，不扣款），Hobby 套餐免费实例
-   > 750 小时/月不产生费用。不想绑卡就走方案 A。
+   > **注意（2026-12 本机实测 + 官方复核）**：注册本身不用卡；官方免费 Web
+   > Service 说明称无需信用卡（2026-12-15 检索）。但本机此前尝试建第一个
+   > Web Service 时，控制台要求先在 Billing → Payment Method 添加银行卡，
+   > 否则创建接口返回 `402 Payment information is required`；**以账号实际
+   > 控制台为准**。绑卡时会做 **$1 临时授权**（只验证卡，不扣款），免费实例
+   > 750 小时/月。不想折腾支付方式就走方案 A 或 G。
 
    **绑卡具体在哪点**：登录后打开 <https://dashboard.render.com/billing>，
    页面中间找到 **Payment Method** 卡片（当前显示 `No card on file.`），
@@ -138,7 +140,7 @@ curl.exe "$u/" -o page.html     # 首页约 27KB
    ```
    CAMPUS_RAG_BASE_URL = https://open.bigmodel.cn/api/paas/v4
    CAMPUS_RAG_API_KEY  = 你的密钥
-   CAMPUS_RAG_MODEL    = glm-4.5-flash
+   CAMPUS_RAG_MODEL    = glm-4.7-flash
    ```
 
    > 密钥只放平台的环境变量里，**不要写进仓库**。
@@ -159,8 +161,9 @@ curl.exe "$u/" -o page.html     # 首页约 27KB
 含 `$5 of monthly usage credits`、`services wake on request`，
 单服务上限 `1 vCPU / 0.5 GB RAM`、`0.5 GB volume`。
 
-这是目前**唯一官方写明免绑卡、又能给你一个长期固定域名**的平台，
-也是「只有储蓄卡」时最现实的长期在线方案。
+这是官方明确写明免绑卡、又能给固定域名的免费档之一（Render 官方也自称
+免费 Web Service 无需信用卡；本项目未在 Railway 做过真实构建验证）。
+对「只有储蓄卡」的用户，它是除 PythonAnywhere 之外的备选。
 
 1. <https://railway.app> 注册（GitHub 账号）
 2. **New Project → Deploy from GitHub repo**
@@ -230,24 +233,19 @@ Railway 的构建器叫 **Railpack**，它默认的 Python 构建只把 6 个依
 
 ---
 
-## 方案 D：Koyeb（免费实例，**要绑卡**）
+## 方案 D：Koyeb（新用户已无免费档）
 
-1. <https://koyeb.com> 注册
-2. **Create Service → GitHub**
-3. Run command：`python main.py --web --hybrid`
-4. 实例类型选 `Free`，Open HTTP port 会自动注入
-5. 部署完给一个 `https://xxx.koyeb.app`
-
-> 2026-12 复核：Koyeb 免费实例在创建时同样要求添加支付方式，只有储蓄卡
-> 通常过不去。没实测成功，仅供了解。
+Koyeb 于 2026-02-17 宣布并入 Mistral AI；2026-12-15 复核其定价页只列
+Pro（$29/月）、Scale（$299/月）与 Enterprise，**新注册用户只能付费**；
+旧免费/Starter 组织会被保留，但不能新开免费实例。**不要再按旧教程部署。**
+如果你有可用的旧组织，入口仍是 Create Service → GitHub → Run command
+`python main.py --web --hybrid`，Open HTTP port 自动注入。
 
 ---
 
-## 方案 E：Zeabur（免费档**不含**托管运行）
+## 方案 E：Zeabur（已停服，勿选）
 
-曾经可以用免费档跑容器，但 2026-12 复核时官网已经把共享集群标成
-**「已淘汰」**，免费档现在只剩「管理自有服务器」——也就是说你得先有一台
-服务器才能用它。**免费白嫖跑容器这条路已经没了。**
+Zeabur 官方公告：2026-12-01 起暂停共享集群，2026-12-31 前所有独立服务器和共享集群关闭，并停止新购。**不要再按这个方案部署。**
 
 ---
 
@@ -269,11 +267,14 @@ Railway 的构建器叫 **Railpack**，它默认的 Python 构建只把 6 个依
 
 ---
 
-## 方案 G：PythonAnywhere（免绑卡、免费号常驻、固定域名）
+## 方案 G：PythonAnywhere（免绑卡、固定域名；免费 Web App 闲置 1 个月到期）
 
 这是「只有储蓄卡，又想要固定域名」时最省事的一条路。免费 Beginner 账号
-不给出站任意网络访问，但**不要求绑卡**，Web App 常驻，域名形如
-`https://<用户名>.pythonanywhere.com`，自带 HTTPS。
+不给出站任意网络访问，但**不要求绑卡**，域名形如
+`https://<用户名>.pythonanywhere.com`，自带 HTTPS。注意：2026-01-15 之后
+注册的免费账号，Web App 闲置 1 个月会到期（平台会邮件提醒），到期前需登录
+控制台点击续期/重新启用；2026-01-15 之前注册的老免费号保留 MySQL 与一个
+每日定时任务，新号没有定时任务。
 
 > 重要边界：免费号的出站网络是白名单制，访问不了任意大模型 API。
 > 所以下面默认只开**检索模式**（`/api/search` 正常，`/api/ask` 返回 503），
@@ -304,8 +305,7 @@ pip install --user pypdf
 ### 3. 创建 Web App
 
 1. 进 **Web** 标签 → **Add a new web app**。
-2. 选 **Manual configuration**（不要选框架模板），Python 版本选 3.10 以上
-   （仓库声明 `requires-python >= 3.10`，选 3.12 最贴近本地验证环境）。
+2. 选 **Manual configuration**（不要选框架模板），Python 版本选 **3.12**（项目要求 Python 3.12+，见 README 与 CI；pyproject 目前只有 ruff 配置、没有 requires-python 元数据）。
 3. 创建后别急着 Reload，先改 WSGI 配置文件。
 
 ### 4. 填 WSGI 配置文件
@@ -370,9 +370,12 @@ git pull
 
 - 免费号**只有一个 Web App**，且不支持自定义启动命令，所以走 WSGI 而不是
   `python main.py --web`。
+- **免费 Web App 闲置 1 个月到期**（2026-01-15 后新号规则）：到期前登录
+  控制台点击续期/重新启用，否则站点下线；平台会提前发邮件提醒（别全靠邮件，
+  到期日会显示在 Web 页面顶部）。
 - 免费号出站白名单：大模型 API 调不通，`/api/ask` 返回 503 是正常的。
 - 会话历史存在进程内存里（`SessionStore`），平台回收 worker 后会清空（前端刷新即可）。
-  PythonAnywhere 免费号默认单 worker；如果配置多个 worker，同一个 `X-Session-Id` 的请求会被分到
+  PythonAnywhere 免费号默认单 worker（免费 Beginner 套餐限 100 CPU 秒/天、512 MB 磁盘、1 个 Web App、无 SSH，仅适合演示）；如果配置多个 worker，同一个 `X-Session-Id` 的请求会被分到
   不同进程、会话被拆分，需要单进程、粘性会话或外置存储——当前没有跨 worker 共享。
 - POST 请求体上限 64 KB：WSGI 层在读取前按 `Content-Length` 检查，超过 `MAX_BODY_BYTES`
   时不整包读入内存，直接交给 web.py 返回 400。
@@ -390,7 +393,7 @@ git pull
 curl https://你的地址/api/health
 
 # 2. 检索是否正常
-curl "https://你的地址/api/search?q=图书馆几点开门&k=3"
+curl "https://你的地址/api/search?q=奖学金申请需要什么条件&k=3"
 
 # 3. 首页能不能打开
 curl -I https://你的地址/
@@ -398,8 +401,8 @@ curl -I https://你的地址/
 
 期望结果：
 
-- `/api/health` 返回 `{"status":"ok",...,"pdf":true}`
-- 第 2 条返回 3 条命中，带 `score` 和 `source`
+- `/api/health` 返回 `{"status":"ok",...}`；装了 pypdf 时 `"pdf":true`，完全零依赖部署时为 `false`
+- 第 2 条返回 3 条结果，带 `score` 和 `source`；换成库外问题（如“图书馆几点开门”）时也会返回低分结果但 `confidence` 为 `none`，用于验证拒答链路
 - 第 3 条返回 200
 
 > `/api/ask` 在没配 `CAMPUS_RAG_API_KEY` 时会返回 **503
@@ -457,7 +460,7 @@ git push
 确认 Health Check Path 是 `/api/health`（不是 `/`）。
 
 **Q：冷启动太慢？**
-LSA 索引构建约 0.2 秒，主要慢在平台拉起容器。可以加一层磁盘缓存，
+LSA 索引构建约 0.14~0.17 秒（视机器而定），主要慢在平台拉起容器。可以加一层磁盘缓存，
 命令里带上 `--cache-dir .cache`（仅 `--hybrid` 生效）；平台临时盘在重启后
 可能被清空，清空了也只是退回复算，不会报错。
 

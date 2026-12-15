@@ -1,5 +1,8 @@
 # 检索评测报告 · BM25 + LSA 混合检索 + 查询改写
 
+- 生成时间：2026-12-15T22:16:53+08:00
+- 版本：campus-rag 0.9.0
+- 命令：scripts/evaluate.py --k 5 --hybrid --expand --questions eval/questions_hard.jsonl --report eval/report_hard.md
 - 检索模式：BM25 + LSA 混合检索 + 查询改写
 - 知识库：2 篇文档 / 28 个片段
 - 评测集：questions_hard.jsonl

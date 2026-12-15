@@ -19,7 +19,7 @@ services:
     # 可选：启用 AI 回答时才需要，密钥只填在平台环境变量里
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.6
+        value: 3.12
       - key: CAMPUS_RAG_BASE_URL
         sync: false
       - key: CAMPUS_RAG_API_KEY

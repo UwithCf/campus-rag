@@ -6,11 +6,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from campus_rag import __version__
 from campus_rag.engine import SearchEngine
 from campus_rag.evaluation import (
     evaluate,
@@ -97,6 +99,9 @@ def main() -> int:
     report = evaluate(engine, questions, k=args.k)
     mode_label, _ = describe_mode(getattr(engine, "mode", "bm25"))
     notes = [
+        f"生成时间：{datetime.now().astimezone().isoformat(timespec='seconds')}",
+        f"版本：campus-rag {__version__}",
+        f"命令：{' '.join(sys.argv)}",
         f"检索模式：{mode_label}",
         f"知识库：{len(engine.documents)} 篇文档 / {len(engine.chunks)} 个片段",
         f"评测集：{Path(args.questions).name}",

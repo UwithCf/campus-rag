@@ -6,6 +6,7 @@ venv/
 .vscode/
 .DS_Store
 demo_output.txt
+.cache/
 .coverage
 coverage.xml
 htmlcov/

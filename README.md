@@ -4,12 +4,22 @@
 >
 > 郑州工程技术学院 · 人工智能与信息工程学院 · 大二实践项目
 
+[![GitHub](https://img.shields.io/badge/GitHub-UwithCf%2Fcampus--rag-181717?logo=github)](https://github.com/UwithCf/campus-rag)
+[![Gitee](https://img.shields.io/badge/Gitee-shi--yuanxiang%2Fcampus--rag-C71D23?logo=gitee)](https://gitee.com/shi-yuanxiang/campus-rag)
+[![CI](https://github.com/UwithCf/campus-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/UwithCf/campus-rag/actions/workflows/ci.yml)
+
 ![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-core%200-success)
-![Tests](https://img.shields.io/badge/tests-passing-success)
 ![Coverage](https://img.shields.io/badge/coverage-100%25%20branch%20(campus_rag)-brightgreen)
 ![Recall](https://img.shields.io/badge/Recall%405-100%25-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-blue)
+
+> 上面三个是**真实**徽章：仓库地址就是本仓库，CI 徽章直接读 GitHub Actions
+> 的运行结果，测试或 lint 挂了它会自己变红。所以这里不再放「tests 454 passed」
+> 这类写死数字的徽章——测试数每加一个就得手动改，很快就变成谎报。
+> 当前真实数量看 CI 页面，或本地跑 `python -m unittest discover -s tests`。
+>
+> 仓库**双托管**：GitHub 为主（CI、Issues），Gitee 为国内镜像，两边代码与标签保持同步。
 
 ## 项目简介
 
@@ -82,7 +92,10 @@ $ python main.py "补考和重修有什么区别" --answer --hybrid --top-k 2
 > 但扫描件没有文字层，需要先做 OCR。不装 pypdf 也能正常使用 txt / md / docx。
 
 ```bash
-git clone https://gitee.com/shi-yuanxiang/campus-rag.git
+# GitHub（主仓库，CI 在此运行）
+git clone https://github.com/UwithCf/campus-rag.git
+# Gitee 镜像（国内访问更快，代码与标签同步）
+# git clone https://gitee.com/shi-yuanxiang/campus-rag.git
 cd campus-rag
 
 # 单次检索（BM25 + 查询改写）

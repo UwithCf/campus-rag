@@ -163,6 +163,7 @@ class CacheRobustnessTest(unittest.TestCase):
         self.assertTrue(engine.search("奖学金", top_k=1))
         self.assertTrue(cache.is_dir())
         self.assertEqual(len(list(cache.glob("lsa-*.json"))), 1)
+        self.assertEqual(list(cache.glob("*.tmp")), [])
 
     def test_index_without_cache_has_no_files(self):
         index = LSAIndex(["奖学金每年8000元。", "助学金需要困难证明。"])

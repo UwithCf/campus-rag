@@ -76,6 +76,7 @@ def _read_docx(path: Path) -> str:
 
 
 _PDF_LOGGER = "pypdf"
+_PDF_LOG_LOCK = threading.Lock()
 
 
 @contextmanager
@@ -88,12 +89,16 @@ def _quiet_pdf_logs() -> Iterator[None]:
     不影响调用方自己对 pypdf 日志的配置。
     """
     logger = logging.getLogger(_PDF_LOGGER)
-    previous = logger.level
-    logger.setLevel(logging.ERROR)
-    try:
-        yield
-    finally:
-        logger.setLevel(previous)
+    # 日志级别是进程级全局状态：并发解析 PDF 时如果两个线程交错地
+    # setLevel/restore，后结束的线程会把前一个线程保存的 ERROR 写回去，
+    # 从此把 pypdf 的 WARNING 永久吞掉。串行化这段短暂的状态切换。
+    with _PDF_LOG_LOCK:
+        previous = logger.level
+        logger.setLevel(logging.ERROR)
+        try:
+            yield
+        finally:
+            logger.setLevel(previous)
 
 
 def _read_pdf(path: Path) -> str:

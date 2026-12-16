@@ -34,6 +34,10 @@ class BM25Test(unittest.TestCase):
         top = self.bm25.top_k("重修", k=1)
         self.assertEqual(top[0][0], 2)
 
+    def test_non_positive_k_returns_empty(self):
+        self.assertEqual(self.bm25.top_k("奖学金", k=0), [])
+        self.assertEqual(self.bm25.top_k("奖学金", k=-3), [])
+
 
 class BM25GuardTest(unittest.TestCase):
     """BM25 的两道入口校验。

@@ -88,6 +88,8 @@ class BM25:
 
     def top_k(self, query: str, k: int = 3) -> list[tuple[int, float]]:
         """返回得分最高的 ``k`` 篇文档及其得分。"""
+        if k <= 0:
+            return []
         query_tokens = tokenize(query)
         if not query_tokens:
             return []

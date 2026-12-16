@@ -4,8 +4,11 @@
 它们是 `docs` 里对用户承诺过的行为。
 """
 
+import logging
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 import zipfile
@@ -16,12 +19,53 @@ from campus_rag.document import (
     PDF_HINT,
     PDFUnavailableError,
     _decode,
+    _quiet_pdf_logs,
     _read_pdf,
     load_document,
     load_documents,
     pdf_available,
     skipped_documents,
 )
+
+
+class QuietPdfLogsTest(unittest.TestCase):
+    def test_overlapping_contexts_are_serialized_and_restore_level(self):
+        logger = logging.getLogger("pypdf")
+        previous = logger.level
+        logger.setLevel(logging.WARNING)
+        first_entered = threading.Event()
+        release_first = threading.Event()
+        second_about = threading.Event()
+        second_entered = threading.Event()
+
+        def first():
+            with _quiet_pdf_logs():
+                first_entered.set()
+                release_first.wait(5)
+
+        def second():
+            second_about.set()
+            with _quiet_pdf_logs():
+                second_entered.set()
+
+        try:
+            worker_a = threading.Thread(target=first)
+            worker_a.start()
+            self.assertTrue(first_entered.wait(5))
+            worker_b = threading.Thread(target=second)
+            worker_b.start()
+            self.assertTrue(second_about.wait(5))
+            time.sleep(0.05)
+            self.assertFalse(second_entered.is_set())
+            self.assertEqual(logger.level, logging.ERROR)
+            release_first.set()
+            worker_a.join(5)
+            worker_b.join(5)
+            self.assertTrue(second_entered.is_set())
+            self.assertEqual(logger.level, logging.WARNING)
+        finally:
+            release_first.set()
+            logger.setLevel(previous)
 
 
 class DecodeTest(unittest.TestCase):

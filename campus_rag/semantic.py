@@ -9,10 +9,12 @@ LSA 把词项映射到低维语义空间，能补上一部分近义、共现关�
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
 import random
+import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -129,14 +131,29 @@ class LSAIndex:
             "embeddings": self.embeddings,
             "embedding_norms": self.embedding_norms,
         }
+        temporary: Path | None = None
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
             # 先写临时文件再替换，避免并发读到写了一半的 JSON
-            temporary = path.with_suffix(".json.tmp")
-            temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            # 临时文件名必须唯一：多个进程同时构建同一缓存时，固定的
+            # xxx.json.tmp 会互相覆盖/提前 replace，导致缓存内容损坏。
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=cache_dir,
+                prefix=f"{path.stem}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                json.dump(payload, handle, ensure_ascii=False)
             temporary.replace(path)
         except OSError:
             pass
+        finally:
+            if temporary is not None:
+                with contextlib.suppress(OSError):
+                    temporary.unlink(missing_ok=True)
 
     def _build(self) -> None:
         tokenized = [tokenize(text) for text in self.texts]

@@ -20,6 +20,8 @@
 > 当前真实数量看 CI 页面，或本地跑 `python -m unittest discover -s tests`。
 >
 > 仓库**双托管**：GitHub 为主（CI、Issues），Gitee 为国内镜像，两边代码与标签保持同步。
+>
+> 姊妹项目：[booking-system](https://github.com/UwithCf/booking-system) —— 校园自习室预约系统（并发控制、线上演示）。
 
 ## 项目简介
 
